@@ -1,0 +1,11 @@
+export const GAME_WIDTH = 1600
+export const GAME_HEIGHT = 900
+export const PLAYER_Y = 760
+export const PLAYER_MIN_X = 136
+export const PLAYER_MAX_X = 1464
+export const START_BUTTON = { x: 118, y: 646, w: 324, h: 100 }
+export const RESTART_BUTTON = { x: 934, y: 652, w: 332, h: 92 }
+export const BOSS_HP_GATES = [0.78, 0.52, 0.24] as const
+export const QUESTION_INTERVAL_MS = 15000
+export const REVIVE_GRACE_MS = 5000
+export const BOSS_HP_MULTIPLIER = 2.2
