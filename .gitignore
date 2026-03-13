@@ -13,6 +13,10 @@ dist-ssr
 *.local
 output
 .env
+__pycache__/
+*.pyc
+*.sqlite3
+*.db
 
 # Editor directories and files
 .vscode/*

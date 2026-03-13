@@ -1,9 +1,24 @@
 import { bossStages, type BossStage, type KnowledgeWave } from '../data/stages'
-import type { AiMood, FinaleProfile, QuestionFlowReason, SessionState } from '../types/game'
-import { BOSS_HP_GATES, BOSS_HP_MULTIPLIER, GAME_WIDTH, PLAYER_Y, QUESTION_INTERVAL_MS } from './config'
+import type {
+  AiMood,
+  FinaleProfile,
+  GameTtsConfig,
+  MissionQuestion,
+  QuestionFlowReason,
+  SessionState,
+} from '../types/game'
+import {
+  BOSS_HP_GATES,
+  BOSS_HP_MULTIPLIER,
+  GAME_WIDTH,
+  PLAYER_Y,
+  QUESTION_GATE_GRACE_MS,
+  QUESTION_INTERVAL_MS,
+} from './config'
 
 export type Scene = 'menu' | 'battle' | 'question' | 'stage-clear' | 'game-over' | 'finale'
 export type SignalMode = 'live' | 'fallback'
+export type BossTelegraphKind = 'gear-lock' | 'forge-fan' | 'titan-grid' | null
 
 export interface Star {
   x: number
@@ -27,8 +42,8 @@ export interface PlayerState {
   targetX: number
   y: number
   r: number
-  shield: number
-  maxShield: number
+  hp: number
+  maxHp: number
   weaponLevel: number
   overdriveMs: number
   fireCooldownMs: number
@@ -42,9 +57,13 @@ export interface BossState {
   r: number
   hp: number
   maxHp: number
+  enraged: boolean
   dir: number
   fireCooldownMs: number
   hitFlashMs: number
+  telegraphKind: BossTelegraphKind
+  telegraphMs: number
+  telegraphTotalMs: number
 }
 
 export interface Bullet {
@@ -56,6 +75,7 @@ export interface Bullet {
   damage: number
   owner: 'player' | 'boss'
   ttlMs: number
+  shape?: 'pulse' | 'saw' | 'ember' | 'grid' | 'slug'
 }
 
 export interface HudMessage {
@@ -71,9 +91,16 @@ export interface GameRuntime {
   clockMs: number
   stageElapsedMs: number
   nextQuestionAtMs: number
+  nextQuestionGateAtMs: number
   stageIndex: number
   score: number
   questionIndex: number
+  questionSeedPool: KnowledgeWave[]
+  questionSeedDeck: KnowledgeWave[]
+  questionBank: MissionQuestion[]
+  questionBootLoading: boolean
+  questionBackgroundLoading: boolean
+  questionPendingBatches: number
   questionPaused: boolean
   questionLoading: boolean
   questionReason: QuestionFlowReason | null
@@ -88,6 +115,11 @@ export interface GameRuntime {
   bannerTimerMs: number
   finaleProfile: FinaleProfile | null
   pointerDown: boolean
+  impactFlashMs: number
+  impactFlashColor: string
+  cameraShakeMs: number
+  cameraShakePower: number
+  tts: GameTtsConfig
 }
 
 export type EngineCommand =
@@ -121,8 +153,8 @@ export function createPlayer(): PlayerState {
     targetX: GAME_WIDTH / 2,
     y: PLAYER_Y,
     r: 36,
-    shield: 3,
-    maxShield: 5,
+    hp: 3,
+    maxHp: 5,
     weaponLevel: 1,
     overdriveMs: 0,
     fireCooldownMs: 120,
@@ -139,9 +171,13 @@ export function createBoss(stage: BossStage): BossState {
     r: 108,
     hp: scaledHp,
     maxHp: scaledHp,
+    enraged: false,
     dir: 1,
     fireCooldownMs: 900,
     hitFlashMs: 0,
+    telegraphKind: null,
+    telegraphMs: 0,
+    telegraphTotalMs: 0,
   }
 }
 
@@ -163,9 +199,16 @@ export function createRuntime(): GameRuntime {
     clockMs: 0,
     stageElapsedMs: 0,
     nextQuestionAtMs: QUESTION_INTERVAL_MS,
+    nextQuestionGateAtMs: QUESTION_GATE_GRACE_MS,
     stageIndex: 0,
     score: 0,
     questionIndex: 0,
+    questionSeedPool: getQuestionSeedPool(),
+    questionSeedDeck: [],
+    questionBank: [],
+    questionBootLoading: false,
+    questionBackgroundLoading: false,
+    questionPendingBatches: 0,
     questionPaused: false,
     questionLoading: false,
     questionReason: null,
@@ -184,11 +227,61 @@ export function createRuntime(): GameRuntime {
     bannerTimerMs: 999999,
     finaleProfile: null,
     pointerDown: false,
+    impactFlashMs: 0,
+    impactFlashColor: '#61f3ff',
+    cameraShakeMs: 0,
+    cameraShakePower: 0,
+    tts: {
+      mode: 'browser',
+      enabled: false,
+      profile: null,
+    },
   }
 }
 
 export function getActiveStage(state: GameRuntime): BossStage {
   return bossStages[state.stageIndex]
+}
+
+export function getQuestionSeedPool(): KnowledgeWave[] {
+  return bossStages.flatMap((stage) => stage.waves)
+}
+
+export function isQuestionBankBusy(state: GameRuntime) {
+  return state.questionBootLoading || state.questionBackgroundLoading
+}
+
+export function isQuestionBankBlocking(state: GameRuntime) {
+  return state.questionBootLoading && state.questionBank.length === 0
+}
+
+export function buildQuestionBatchSeeds(state: GameRuntime, count = 5): KnowledgeWave[] {
+  const fullPool = state.questionSeedPool.length > 0 ? state.questionSeedPool : getQuestionSeedPool()
+  const stageTag = state.stageIndex === 0 ? 'phase-1' : state.stageIndex === 1 ? 'phase-2' : 'phase-3'
+  const stagePool = fullPool.filter((seed) => !seed.stageTag || seed.stageTag === 'global' || seed.stageTag === stageTag)
+  const pool = stagePool.length >= count ? stagePool : fullPool
+  if (pool.length === 0) {
+    return []
+  }
+
+  const activeSeedIds = new Set(pool.map((seed) => seed.id))
+  state.questionSeedDeck = state.questionSeedDeck.filter((seed) => activeSeedIds.has(seed.id))
+
+  const seeds: KnowledgeWave[] = []
+  while (seeds.length < count) {
+    if (state.questionSeedDeck.length === 0) {
+      state.questionSeedDeck = shuffleKnowledgeWaves(pool)
+    }
+
+    const nextSeed = state.questionSeedDeck.shift()
+    if (!nextSeed) {
+      break
+    }
+
+    seeds.push(nextSeed)
+  }
+
+  return seeds
 }
 
 export function getStageQuestionSeed(state: GameRuntime): KnowledgeWave | null {
@@ -241,15 +334,24 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
   state.stageIndex = stageIndex
   state.stageElapsedMs = 0
   state.nextQuestionAtMs = QUESTION_INTERVAL_MS
+  state.nextQuestionGateAtMs = QUESTION_GATE_GRACE_MS
   state.questionIndex = 0
+  state.questionSeedDeck = []
+  state.questionBank = []
   state.questionPaused = false
   state.questionLoading = false
+  state.questionBootLoading = false
+  state.questionBackgroundLoading = false
+  state.questionPendingBatches = 0
   state.questionReason = null
   state.boss = createBoss(stage)
   state.bullets = []
   state.pulses = []
   state.stageBanner = `${stageIndex + 1} / 3  ${stage.bossName}`
   state.bannerTimerMs = 2400
+  state.impactFlashMs = 0
+  state.cameraShakeMs = 0
+  state.cameraShakePower = 0
   state.player.x = GAME_WIDTH / 2
   state.player.targetX = GAME_WIDTH / 2
   state.player.y = PLAYER_Y
@@ -259,14 +361,14 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
 
   if (freshMission) {
     state.score = 0
-    state.player.shield = 3
+    state.player.hp = 3
     state.player.weaponLevel = 1
     state.player.overdriveMs = 0
     state.session = createSession()
     state.finaleProfile = null
   } else {
     state.score += 100
-    state.player.shield = clamp(state.player.shield + 1, 1, state.player.maxShield)
+    state.player.hp = clamp(state.player.hp + 1, 1, state.player.maxHp)
     state.player.overdriveMs = Math.max(0, state.player.overdriveMs - 1200)
     state.session.score = state.score
   }
@@ -277,4 +379,15 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
 
 export function startMission(state: GameRuntime) {
   startStage(state, 0, true)
+}
+
+function shuffleKnowledgeWaves(waves: KnowledgeWave[]) {
+  const shuffled = waves.slice()
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1))
+    const current = shuffled[index]
+    shuffled[index] = shuffled[swapIndex]
+    shuffled[swapIndex] = current
+  }
+  return shuffled
 }

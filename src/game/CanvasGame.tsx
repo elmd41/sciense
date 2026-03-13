@@ -1,23 +1,29 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
-  type Dispatch,
-  type MutableRefObject,
-  type SetStateAction,
 } from 'react'
 
 import { QuestionModal } from '../components/QuestionModal'
-import { getAiHealth, getAiQuestion, getFinaleProfile } from '../lib/ai'
-import type {
-  MissionQuestion,
-  QuestionFlowReason,
-  QuestionRequestContext,
-  QuestionResolution,
-} from '../types/game'
-import { GAME_HEIGHT, GAME_WIDTH, RESTART_BUTTON, START_BUTTON } from './config'
+import { getAiHealth, getGameBootstrap } from '../lib/ai'
+import { configureManagedTts, stopManagedSpeech } from '../lib/tts'
+import { GAME_HEIGHT, GAME_WIDTH, NEXT_STAGE_BUTTON, RESTART_BUTTON, START_BUTTON } from './config'
+import { triggerImpactEffect } from './feedback'
 import styles from './CanvasGame.module.css'
 import { renderGame } from './render'
+import {
+  buildQuestionResolution,
+  getCanvasPoint,
+  inRect,
+  launchFinaleFlow,
+  openQuestionFlow,
+  primeQuestionBank,
+  warmQuestionBank,
+  renderCurrentFrame,
+  speakText,
+  type ModalState,
+} from './sceneFlow'
 import {
   continueAfterStageClear,
   updateGame,
@@ -27,161 +33,12 @@ import { buildTextState } from './textState'
 import {
   clamp,
   createRuntime,
-  getActiveStage,
+  isQuestionBankBlocking,
   pushHudMessage,
-  round,
   startMission,
   type EngineCommand,
   type GameRuntime,
 } from './runtime'
-import type { KnowledgeWave } from '../data/stages'
-
-interface ModalState {
-  reason: QuestionFlowReason
-  loading: boolean
-  seed: KnowledgeWave | null
-  question: MissionQuestion | null
-  result: QuestionResolution | null
-  openedAtMs: number
-  attempts: number
-}
-
-function renderCurrentFrame(canvas: HTMLCanvasElement | null, runtime: GameRuntime | null) {
-  if (!canvas || !runtime) {
-    return
-  }
-
-  const ctx = canvas.getContext('2d')
-  if (!ctx) {
-    return
-  }
-
-  renderGame(ctx, runtime)
-}
-
-function speakText(text: string) {
-  if (!text || !('speechSynthesis' in window)) {
-    return
-  }
-
-  const utterance = new SpeechSynthesisUtterance(text)
-  utterance.lang = 'zh-CN'
-  utterance.rate = 1.02
-  utterance.pitch = 1
-  window.speechSynthesis.cancel()
-  window.speechSynthesis.speak(utterance)
-}
-
-function inRect(x: number, y: number, rect: { x: number; y: number; w: number; h: number }) {
-  return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
-}
-
-function getCanvasPoint(canvas: HTMLCanvasElement, clientX: number, clientY: number) {
-  const bounds = canvas.getBoundingClientRect()
-  const scaleX = GAME_WIDTH / bounds.width
-  const scaleY = GAME_HEIGHT / bounds.height
-  return {
-    x: (clientX - bounds.left) * scaleX,
-    y: (clientY - bounds.top) * scaleY,
-  }
-}
-
-async function launchFinaleFlow(
-  runtimeRef: MutableRefObject<GameRuntime | null>,
-  canvasRef: MutableRefObject<HTMLCanvasElement | null>,
-  runtime: GameRuntime,
-) {
-  runtime.finaleProfile = {
-    title: '称号生成中',
-    summary: 'AI 馆长正在读取你的战斗轨迹、知识判断与武器升级记录。',
-    badgeStyle: 'aurora',
-    source: 'fallback',
-  }
-  pushHudMessage(runtime, '全部阶段完成，馆长正在生成正式称号。', 'delighted', 4200)
-  renderCurrentFrame(canvasRef.current, runtime)
-
-  const profile = await getFinaleProfile({ ...runtime.session }, 9)
-  const latestRuntime = runtimeRef.current
-  if (!latestRuntime || latestRuntime.scene !== 'finale') {
-    return
-  }
-
-  latestRuntime.finaleProfile = profile
-  latestRuntime.session.earnedTitle = profile.title
-  renderCurrentFrame(canvasRef.current, latestRuntime)
-  speakText(profile.summary)
-}
-
-async function openQuestionFlow(
-  runtimeRef: MutableRefObject<GameRuntime | null>,
-  canvasRef: MutableRefObject<HTMLCanvasElement | null>,
-  questionRequestRef: MutableRefObject<number>,
-  setModal: Dispatch<SetStateAction<ModalState | null>>,
-  runtime: GameRuntime,
-  seed: KnowledgeWave,
-  reason: QuestionFlowReason,
-) {
-  const requestId = ++questionRequestRef.current
-  const stage = getActiveStage(runtime)
-  const context: QuestionRequestContext = {
-    stageId: stage.id,
-    stageName: stage.bossTitle,
-    bossName: stage.bossName,
-    topic: seed.topic,
-    promptSeed: seed.prompt,
-    rewardType:
-      seed.reward === 'ammo'
-        ? 'weapon'
-        : seed.reward === 'shield'
-          ? 'shield'
-          : 'overdrive',
-    rewardValue: seed.rewardValue,
-    questionIndex: runtime.questionIndex,
-    session: { ...runtime.session },
-  }
-
-  setModal({
-    reason,
-    loading: true,
-    seed,
-    question: null,
-    result: null,
-    openedAtMs: performance.now(),
-    attempts: 0,
-  })
-
-  const question = await getAiQuestion(context, seed)
-
-  if (questionRequestRef.current !== requestId) {
-    return
-  }
-
-  const latestRuntime = runtimeRef.current
-  if (!latestRuntime || !latestRuntime.questionPaused) {
-    return
-  }
-
-  latestRuntime.questionLoading = false
-  pushHudMessage(
-    latestRuntime,
-    reason === 'revive' ? '紧急复飞题已就绪，回答后恢复飞行。' : '问题已就绪，回答后才会解除 Boss 护盾。',
-    reason === 'revive' ? 'alert' : 'analytical',
-    3800,
-  )
-  setModal((current) =>
-    current
-      ? {
-          ...current,
-          reason,
-          loading: false,
-          question,
-          result: null,
-          attempts: current.attempts,
-        }
-      : current,
-  )
-  renderCurrentFrame(canvasRef.current, latestRuntime)
-}
 
 export function CanvasGame() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -189,9 +46,64 @@ export function CanvasGame() {
   const frameRef = useRef<number | null>(null)
   const lastTimeRef = useRef<number>(0)
   const questionRequestRef = useRef(0)
+  const questionBatchRequestRef = useRef(0)
 
   const [modal, setModal] = useState<ModalState | null>(null)
   const modalRef = useRef<ModalState | null>(null)
+
+  const invalidateQuestionFlows = useCallback(() => {
+    questionRequestRef.current += 1
+    questionBatchRequestRef.current += 1
+  }, [])
+
+  const prepareQuestionCycle = useCallback(async (announceText: string) => {
+    const runtime = runtimeRef.current
+    if (!runtime || runtime.questionBootLoading) {
+      return
+    }
+
+    questionBatchRequestRef.current += 1
+    runtime.questionBank = []
+    runtime.questionBackgroundLoading = false
+    runtime.questionPendingBatches = 0
+    pushHudMessage(runtime, announceText, 'analytical', 3200)
+    renderCurrentFrame(canvasRef.current, runtime)
+
+    await primeQuestionBank(
+      runtimeRef,
+      canvasRef,
+      questionBatchRequestRef,
+      runtime,
+      5,
+      false,
+      true,
+    )
+
+    const latestRuntime = runtimeRef.current
+    if (!latestRuntime) {
+      return
+    }
+
+    void warmQuestionBank(
+      runtimeRef,
+      canvasRef,
+      questionBatchRequestRef,
+      2,
+    )
+  }, [])
+
+  const beginMission = useCallback(async () => {
+    const runtime = runtimeRef.current
+    if (!runtime || isQuestionBankBlocking(runtime)) {
+      return
+    }
+
+    invalidateQuestionFlows()
+    setModal(null)
+    startMission(runtime)
+    renderCurrentFrame(canvasRef.current, runtime)
+    await prepareQuestionCycle('后台题库正在装填本轮题目。')
+  }, [invalidateQuestionFlows, prepareQuestionCycle])
 
   useEffect(() => {
     modalRef.current = modal
@@ -227,6 +139,7 @@ export function CanvasGame() {
             runtimeRef,
             canvasRef,
             questionRequestRef,
+            questionBatchRequestRef,
             setModal,
             activeRuntime,
             command.seed,
@@ -246,10 +159,35 @@ export function CanvasGame() {
       renderGame(ctx, runtime)
     }
 
-    void getAiHealth().then((status) => {
-      runtime.aiMode = status.mode
-      runtime.aiLabel = status.provider ?? status.model
+    void Promise.allSettled([getAiHealth(), getGameBootstrap()]).then((results) => {
+      const [healthResult, bootstrapResult] = results
+
+      if (healthResult.status === 'fulfilled') {
+        runtime.aiMode = healthResult.value.mode
+        runtime.aiLabel = healthResult.value.provider ?? healthResult.value.model
+      }
+
+      if (bootstrapResult.status === 'fulfilled') {
+        if (bootstrapResult.value.questionSeeds.length > 0) {
+          runtime.questionSeedPool = bootstrapResult.value.questionSeeds
+          runtime.questionSeedDeck = []
+        }
+        runtime.tts = bootstrapResult.value.tts
+        configureManagedTts(bootstrapResult.value.tts)
+        pushHudMessage(
+          runtime,
+          bootstrapResult.value.questionSeedCount > 0
+            ? `后台已装载 ${bootstrapResult.value.questionSeedCount} 道题库种子。`
+            : '未发现后台题库，继续使用本地默认题库。',
+          bootstrapResult.value.questionSeedCount > 0 ? 'supportive' : 'watchful',
+          3600,
+        )
+      } else {
+        configureManagedTts(null)
+      }
+
       renderGame(ctx, runtime)
+      void prepareQuestionCycle('后台题库正在预加载本轮题目。')
     })
 
     const tick = (timestamp: number) => {
@@ -286,19 +224,22 @@ export function CanvasGame() {
       }
 
       if (current.scene === 'menu' && (event.key === 'Enter' || event.key === ' ')) {
-        startMission(current)
+        void beginMission()
       }
 
       if (current.scene === 'stage-clear' && event.key === 'Enter') {
+        invalidateQuestionFlows()
         continueAfterStageClear(current)
         if ((current.scene as GameRuntime['scene']) === 'finale') {
           void launchFinaleFlow(runtimeRef, canvasRef, current)
+        } else {
+          void prepareQuestionCycle('后台题库正在装填下一阶段题目。')
         }
       }
 
       if ((current.scene === 'game-over' || current.scene === 'finale') && event.key === 'Enter') {
         setModal(null)
-        startMission(current)
+        void beginMission()
       }
 
       if (current.scene === 'battle') {
@@ -322,47 +263,45 @@ export function CanvasGame() {
       }
 
       window.removeEventListener('keydown', onKeyDown)
-      window.speechSynthesis?.cancel()
+      stopManagedSpeech()
       delete window.render_game_to_text
       delete window.advanceTime
     }
-  }, [])
+  }, [beginMission, invalidateQuestionFlows, prepareQuestionCycle])
 
-  const handleAnswer = (choiceId: string, choiceLabel: string) => {
+  const handleAnswer = (choiceId: string, choiceLabel: string, choiceIndex: number) => {
     const currentModal = modalRef.current
     const runtime = runtimeRef.current
     if (!currentModal?.question || currentModal.result || !runtime) {
       return
     }
 
-    const question = currentModal.question
-    const correctChoice = question.choices.find((choice) => choice.id === question.correctId)
-    if (!correctChoice) {
+    const resolution = buildQuestionResolution(
+      currentModal.question,
+      choiceId,
+      choiceLabel,
+      choiceIndex,
+      currentModal.openedAtMs,
+    )
+    if (!resolution) {
       return
     }
 
-    const responseTimeMs = performance.now() - currentModal.openedAtMs
-    const isCorrect = choiceId === question.correctId
-    const explanation = isCorrect ? question.correctInsight : question.wrongExplanation
-    const resolution: QuestionResolution = {
-      isCorrect,
-      selectedId: choiceId,
-      selectedLabel: choiceLabel,
-      correctId: question.correctId,
-      correctLabel: correctChoice.label,
-      responseTimeMs: round(responseTimeMs),
-      explanation,
-      rewardType: question.rewardType,
-      rewardValue: question.rewardValue,
-    }
-
-    runtime.session.aiMood = isCorrect ? 'supportive' : 'alert'
+    runtime.session.aiMood = resolution.isCorrect ? 'supportive' : 'alert'
+    triggerImpactEffect(
+      runtime,
+      resolution.isCorrect ? '#61f3ff' : '#ff8f6a',
+      resolution.isCorrect ? 160 : 220,
+      resolution.isCorrect ? 90 : 160,
+      resolution.isCorrect ? 4 : 8,
+    )
+    speakText(resolution.explanation)
 
     setModal({
       ...currentModal,
       loading: false,
       reason: currentModal.reason,
-      question,
+      question: currentModal.question,
       result: resolution,
       attempts: currentModal.attempts,
     })
@@ -421,24 +360,25 @@ export function CanvasGame() {
     }
 
     if (runtime.scene === 'menu' && inRect(point.x, point.y, START_BUTTON)) {
-      startMission(runtime)
-      renderCurrentFrame(canvasRef.current, runtime)
+      void beginMission()
       return
     }
 
-    if (runtime.scene === 'stage-clear') {
+    if (runtime.scene === 'stage-clear' && inRect(point.x, point.y, NEXT_STAGE_BUTTON)) {
+      invalidateQuestionFlows()
       continueAfterStageClear(runtime)
       renderCurrentFrame(canvasRef.current, runtime)
       if ((runtime.scene as GameRuntime['scene']) === 'finale') {
         void launchFinaleFlow(runtimeRef, canvasRef, runtime)
+      } else {
+        void prepareQuestionCycle('后台题库正在装填下一阶段题目。')
       }
       return
     }
 
     if ((runtime.scene === 'game-over' || runtime.scene === 'finale') && inRect(point.x, point.y, RESTART_BUTTON)) {
       setModal(null)
-      startMission(runtime)
-      renderCurrentFrame(canvasRef.current, runtime)
+      void beginMission()
     }
   }
 

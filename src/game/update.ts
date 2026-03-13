@@ -1,11 +1,20 @@
 import type { QuestionFlowReason, QuestionResolution } from '../types/game'
 import {
+  beginBossAttack,
+  getBossEnrageThreshold,
+  getBossFireCooldown,
+  spawnBossPattern,
+  updateBossMovement,
+} from './bossPatterns'
+import {
   GAME_HEIGHT,
   PLAYER_MAX_X,
   PLAYER_MIN_X,
+  QUESTION_GATE_GRACE_MS,
   QUESTION_INTERVAL_MS,
   REVIVE_GRACE_MS,
 } from './config'
+import { triggerImpactEffect, updateFeedbackEffects } from './feedback'
 import {
   addPulse,
   clamp,
@@ -15,57 +24,10 @@ import {
   getReviveQuestionSeed,
   getStageQuestionSeed,
   type GameRuntime,
-  lerp,
   pushHudMessage,
   round,
   startStage,
 } from './runtime'
-
-function pushBossBullet(
-  state: GameRuntime,
-  angle: number,
-  speed: number,
-  damage = 1,
-  radius = 11,
-) {
-  state.bullets.push({
-    x: state.boss.x,
-    y: state.boss.y + 16,
-    vx: Math.cos(angle) * speed,
-    vy: Math.sin(angle) * speed,
-    r: radius,
-    damage,
-    owner: 'boss',
-    ttlMs: 5000,
-  })
-}
-
-function spawnBossPattern(state: GameRuntime) {
-  const player = state.player
-  const boss = state.boss
-  const aimedAngle = Math.atan2(player.y - boss.y, player.x - boss.x)
-
-  if (state.stageIndex === 0) {
-    ;[-0.18, 0, 0.18].forEach((offset) => {
-      pushBossBullet(state, aimedAngle + offset, 280, 1, 10)
-    })
-    return
-  }
-
-  if (state.stageIndex === 1) {
-    const swing = Math.sin(state.clockMs / 520) * 0.34
-    ;[-0.46, -0.24, -0.08, 0.08, 0.24, 0.46].forEach((offset) => {
-      pushBossBullet(state, Math.PI / 2 + swing + offset, 250, 1, 10)
-    })
-    return
-  }
-
-  for (let index = 0; index < 8; index += 1) {
-    const angle = Math.PI / 2 - 0.7 + index * 0.2
-    pushBossBullet(state, angle, 250 + index * 6, 1, 10)
-  }
-  pushBossBullet(state, aimedAngle, 320, 1, 12)
-}
 
 function firePlayerBurst(state: GameRuntime) {
   const overdrive = state.player.overdriveMs > 0
@@ -73,14 +35,14 @@ function firePlayerBurst(state: GameRuntime) {
   const spread = overdrive
     ? [-0.26, -0.1, 0.1, 0.26]
     : weaponLevel >= 4
-      ? [-0.24, -0.08, 0.08, 0.24]
+      ? [-0.22, -0.07, 0.07, 0.22]
       : weaponLevel === 3
-        ? [-0.16, 0, 0.16]
+        ? [-0.14, 0, 0.14]
         : weaponLevel === 2
-          ? [-0.08, 0.08]
+          ? [-0.07, 0.07]
           : [0]
   const damageBase =
-    overdrive ? 9 : weaponLevel >= 4 ? 7 : weaponLevel === 3 ? 6 : weaponLevel === 2 ? 5 : 4
+    overdrive ? 6 : weaponLevel >= 2 ? 3 : 4
 
   spread.forEach((angleOffset, index) => {
     const speed = overdrive ? 780 : 620 + weaponLevel * 30
@@ -93,10 +55,20 @@ function firePlayerBurst(state: GameRuntime) {
       damage: damageBase,
       owner: 'player',
       ttlMs: 1700,
+      shape: 'pulse',
     })
   })
 
-  state.player.fireCooldownMs = overdrive ? 84 : Math.max(92, 176 - weaponLevel * 20)
+  state.player.fireCooldownMs =
+    overdrive
+      ? 96
+      : weaponLevel >= 4
+        ? 146
+        : weaponLevel === 3
+          ? 152
+          : weaponLevel === 2
+            ? 164
+            : 176
 }
 
 function enterQuestionPause(
@@ -143,6 +115,7 @@ function clearStage(state: GameRuntime, commands: EngineCommand[]) {
   state.bannerTimerMs = 2400
   pushHudMessage(state, '机械巨像解体，点击进入下一阶段。', 'delighted', 4200)
   addPulse(state, state.boss.x, state.boss.y, '#ffc16b', 96)
+  triggerImpactEffect(state, '#ffc16b', 260, 260, 14)
   commands.push({ type: 'stage-cleared' })
 }
 
@@ -155,18 +128,39 @@ function applyBossDamage(
 ) {
   const floor = getBossBarrierFloor(state)
   const nextHp = state.boss.hp - damage
+  const hasPendingQuestions = state.questionIndex < getActiveStage(state).waves.length
+  const gateOpen = state.stageElapsedMs >= state.nextQuestionGateAtMs
+  const enrageThreshold = state.boss.maxHp * getBossEnrageThreshold(state)
 
-  if (state.questionIndex < getActiveStage(state).waves.length && nextHp <= floor) {
+  if (hasPendingQuestions && nextHp <= 0) {
+    state.boss.hp = 1
+    state.boss.hitFlashMs = 140
+    addPulse(state, x, y, '#61f3ff', 26 + damage * 0.8)
+    triggerImpactEffect(state, '#ffc16b', 140, 160, 6)
+    enterQuestionPause(state, commands, 'stage')
+    return
+  }
+
+  if (hasPendingQuestions && gateOpen && nextHp <= floor) {
     state.boss.hp = Math.max(floor, 0)
     state.boss.hitFlashMs = 140
     addPulse(state, x, y, '#61f3ff', 26 + damage * 0.8)
+    triggerImpactEffect(state, '#61f3ff', 120, 120, 5)
     enterQuestionPause(state, commands, 'stage')
     return
   }
 
   state.boss.hp = clamp(nextHp, 0, state.boss.maxHp)
   state.boss.hitFlashMs = 140
+  if (!state.boss.enraged && state.boss.hp > 0 && state.boss.hp <= enrageThreshold) {
+    state.boss.enraged = true
+    state.stageBanner = `${getActiveStage(state).bossName} 狂暴`
+    state.bannerTimerMs = 1800
+    pushHudMessage(state, 'Boss 核心进入狂暴阶段，弹幕模式已升级。', 'alert', 3600)
+    triggerImpactEffect(state, '#ffc16b', 220, 200, 10)
+  }
   addPulse(state, x, y, '#61f3ff', 26 + damage * 0.8)
+  triggerImpactEffect(state, '#61f3ff', 110, 110, 4)
 
   if (state.questionIndex >= getActiveStage(state).waves.length && state.boss.hp <= 0) {
     clearStage(state, commands)
@@ -183,15 +177,16 @@ function hurtPlayer(
     return
   }
 
-  state.player.shield = clamp(state.player.shield - damage, 0, state.player.maxShield)
+  state.player.hp = clamp(state.player.hp - damage, 0, state.player.maxHp)
   state.player.hitFlashMs = 260
   state.player.invulnerableMs = 900
   state.session.combo = 0
   state.session.difficulty = 'focus'
   addPulse(state, state.player.x, state.player.y, '#ff8f6a', 30)
+  triggerImpactEffect(state, '#ff8f6a', 220, 240, 9)
   pushHudMessage(state, reasonText, 'alert', 3200)
 
-  if (state.player.shield <= 0) {
+  if (state.player.hp <= 0) {
     enterQuestionPause(state, commands, 'revive')
   }
 }
@@ -201,7 +196,7 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
   const dt = dtMs / 1000
 
   state.stageElapsedMs += dtMs
-  state.player.x = lerp(state.player.x, state.player.targetX, 0.16)
+  state.player.x += (state.player.targetX - state.player.x) * 0.16
   state.player.x = clamp(state.player.x, PLAYER_MIN_X, PLAYER_MAX_X)
 
   state.player.fireCooldownMs -= dtMs
@@ -209,21 +204,22 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
     firePlayerBurst(state)
   }
 
-  state.boss.x += state.boss.dir * (96 + state.stageIndex * 16) * dt
-  if (state.boss.x < 250 || state.boss.x > 1350) {
-    state.boss.dir *= -1
-    state.boss.x = clamp(state.boss.x, 250, 1350)
-  }
+  updateBossMovement(state, dt)
 
-  state.boss.fireCooldownMs -= dtMs
-  if (state.boss.fireCooldownMs <= 0) {
-    spawnBossPattern(state)
-    state.boss.fireCooldownMs =
-      state.stageIndex === 0
-        ? 920
-        : state.stageIndex === 1
-          ? 820
-          : 720
+  if (state.boss.telegraphMs > 0) {
+    state.boss.telegraphMs = Math.max(0, state.boss.telegraphMs - dtMs)
+    if (state.boss.telegraphMs === 0) {
+      spawnBossPattern(state)
+      triggerImpactEffect(state, '#ffc16b', 120, 150, 6)
+      state.boss.telegraphKind = null
+      state.boss.telegraphTotalMs = 0
+      state.boss.fireCooldownMs = getBossFireCooldown(state)
+    }
+  } else {
+    state.boss.fireCooldownMs -= dtMs
+    if (state.boss.fireCooldownMs <= 0) {
+      beginBossAttack(state)
+    }
   }
 
   state.bullets = state.bullets.filter((bullet) => {
@@ -269,6 +265,14 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
     enterQuestionPause(state, commands, 'stage')
   }
 
+  if (
+    state.questionIndex < getActiveStage(state).waves.length &&
+    state.stageElapsedMs >= state.nextQuestionGateAtMs &&
+    state.boss.hp <= getBossBarrierFloor(state)
+  ) {
+    enterQuestionPause(state, commands, 'stage')
+  }
+
   return commands
 }
 
@@ -295,6 +299,7 @@ export function updateGame(state: GameRuntime, dtMs: number): EngineCommand[] {
   state.boss.hitFlashMs = Math.max(0, state.boss.hitFlashMs - dtMs)
   state.bannerTimerMs = Math.max(0, state.bannerTimerMs - dtMs)
   state.hudMessage.ttlMs = Math.max(0, state.hudMessage.ttlMs - dtMs)
+  updateFeedbackEffects(state, dtMs)
 
   if (state.scene === 'battle') {
     return updateBattle(state, dtMs)
@@ -314,26 +319,36 @@ export function applyQuestionResolution(
   state.player.hitFlashMs = 0
 
   if (reason === 'revive') {
-    state.scene = 'battle'
-    state.player.invulnerableMs = 1800
-    state.nextQuestionAtMs = Math.max(state.nextQuestionAtMs, state.stageElapsedMs + REVIVE_GRACE_MS)
+  state.scene = 'battle'
+  state.player.invulnerableMs = 1800
+  state.nextQuestionAtMs = Math.max(state.nextQuestionAtMs, state.stageElapsedMs + REVIVE_GRACE_MS)
+  state.nextQuestionGateAtMs = Math.max(
+    state.nextQuestionGateAtMs,
+    state.stageElapsedMs + REVIVE_GRACE_MS,
+  )
 
     if (resolution.isCorrect) {
       state.session.answeredCount += 1
       state.session.correctCount += 1
-      state.player.shield = 2
+      state.player.hp = 2
       state.player.weaponLevel = clamp(state.player.weaponLevel + 1, 1, 4)
       state.player.overdriveMs = Math.max(state.player.overdriveMs, 2400)
       state.score += 45
       state.session.score = state.score
+      state.stageBanner = '复飞成功'
+      state.bannerTimerMs = 1400
       pushHudMessage(state, resolution.explanation, 'supportive', 4400)
       addPulse(state, state.player.x, state.player.y, '#61f3ff', 56)
+      triggerImpactEffect(state, '#61f3ff', 160, 120, 4)
     } else {
-      state.player.shield = 1
+      state.player.hp = 1
       state.score = Math.max(0, state.score - 10)
       state.session.score = state.score
+      state.stageBanner = '低功率复飞'
+      state.bannerTimerMs = 1200
       pushHudMessage(state, resolution.explanation, 'alert', 4600)
       addPulse(state, state.player.x, state.player.y, '#ffc16b', 48)
+      triggerImpactEffect(state, '#ff8f6a', 180, 130, 5)
     }
 
     return
@@ -347,6 +362,7 @@ export function applyQuestionResolution(
     state.session.score = state.score
     addPulse(state, state.player.x, state.player.y, '#ff8f6a', 42)
     pushHudMessage(state, resolution.explanation, 'alert', 4600)
+    triggerImpactEffect(state, '#ff8f6a', 200, 120, 6)
     state.scene = 'question'
     return
   }
@@ -354,6 +370,7 @@ export function applyQuestionResolution(
   state.session.answeredCount += 1
   state.questionIndex += 1
   state.nextQuestionAtMs = state.stageElapsedMs + QUESTION_INTERVAL_MS
+  state.nextQuestionGateAtMs = state.stageElapsedMs + QUESTION_GATE_GRACE_MS
   state.session.combo += 1
   state.session.maxCombo = Math.max(state.session.maxCombo, state.session.combo)
   state.session.correctCount += 1
@@ -366,7 +383,7 @@ export function applyQuestionResolution(
   }
 
   if (resolution.rewardType === 'shield') {
-    state.player.shield = clamp(state.player.shield + resolution.rewardValue, 0, state.player.maxShield)
+    state.player.hp = clamp(state.player.hp + resolution.rewardValue, 0, state.player.maxHp)
   }
 
   if (resolution.rewardType === 'overdrive') {
@@ -374,6 +391,14 @@ export function applyQuestionResolution(
   }
 
   addPulse(state, state.player.x, state.player.y, '#61f3ff', 48)
+  triggerImpactEffect(state, '#61f3ff', 180, 110, 4)
+  state.stageBanner =
+    resolution.rewardType === 'weapon'
+      ? '火力升级'
+      : resolution.rewardType === 'shield'
+        ? '生命恢复'
+        : '过载启动'
+  state.bannerTimerMs = 1400
   pushHudMessage(state, resolution.explanation, 'supportive', 4200)
 
   if (state.questionIndex >= getActiveStage(state).waves.length && state.boss.hp <= 0) {

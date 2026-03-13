@@ -1,50 +1,145 @@
 import { buildFallbackQuestion, getFallbackFinale, getFallbackReaction } from '../data/fallbacks'
 import type { KnowledgeWave } from '../data/stages'
 import type {
+  AdminBootstrap,
+  AiQuestionGenerationRequest,
+  AiQuestionGenerationResult,
   AiHealthStatus,
   AiReaction,
   FinaleProfile,
   GameEvent,
+  GameBootstrap,
+  ManagedTtsProfile,
   MissionQuestion,
   QuestionRequestContext,
   SessionState,
+  TtsGenerationRecord,
 } from '../types/game'
 
-const AI_TIMEOUT_MS = 2500
+const AI_TIMEOUT_MS = 1500
+const AI_BATCH_TIMEOUT_MS = 65000
+const ADMIN_KEY_STORAGE_KEY = 'science-admin-key'
 
-async function postJson<T>(url: string, payload: unknown, timeoutMs: number): Promise<T> {
+export class ApiError extends Error {
+  status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+export function getStoredAdminKey() {
+  return window.localStorage.getItem(ADMIN_KEY_STORAGE_KEY)?.trim() ?? ''
+}
+
+export function setStoredAdminKey(value: string) {
+  const normalized = value.trim()
+  if (normalized) {
+    window.localStorage.setItem(ADMIN_KEY_STORAGE_KEY, normalized)
+    return
+  }
+  window.localStorage.removeItem(ADMIN_KEY_STORAGE_KEY)
+}
+
+function getAdminHeaders(): HeadersInit {
+  const adminKey = getStoredAdminKey()
+  return adminKey ? { 'X-Admin-Key': adminKey } : {}
+}
+
+async function readErrorDetail(response: Response) {
+  try {
+    const payload = (await response.json()) as { detail?: string }
+    if (payload?.detail) {
+      return payload.detail
+    }
+  } catch {
+    // Ignore non-JSON error bodies and fall back to the status text.
+  }
+
+  return response.statusText || `Request failed: ${response.status}`
+}
+
+async function requestJson<T>(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<T> {
   const controller = new AbortController()
   const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs)
 
   try {
     const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
+      ...init,
       signal: controller.signal,
     })
 
     if (!response.ok) {
-      throw new Error(`Request failed: ${response.status}`)
+      throw new ApiError(response.status, await readErrorDetail(response))
+    }
+
+    if (response.status === 204) {
+      return undefined as T
     }
 
     return (await response.json()) as T
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('请求超时，请稍后重试。')
+    }
+    throw error
   } finally {
     window.clearTimeout(timeoutId)
   }
 }
 
+async function postJson<T>(url: string, payload: unknown, timeoutMs: number): Promise<T> {
+  return requestJson<T>(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    },
+    timeoutMs,
+  )
+}
+
+async function getJson<T>(url: string, timeoutMs = AI_TIMEOUT_MS, headers?: HeadersInit): Promise<T> {
+  return requestJson<T>(
+    url,
+    {
+      method: 'GET',
+      headers,
+    },
+    timeoutMs,
+  )
+}
+
+async function requestAdminJson<T>(
+  url: string,
+  init: RequestInit,
+  timeoutMs = AI_BATCH_TIMEOUT_MS,
+): Promise<T> {
+  return requestJson<T>(
+    url,
+    {
+      ...init,
+      headers: {
+        ...(init.headers ?? {}),
+        ...getAdminHeaders(),
+      },
+    },
+    timeoutMs,
+  )
+}
+
 export async function getAiHealth(): Promise<AiHealthStatus> {
   try {
-    const response = await fetch('/api/health')
-
-    if (!response.ok) {
-      throw new Error(`Health check failed: ${response.status}`)
-    }
-
-    return (await response.json()) as AiHealthStatus
+    return await getJson<AiHealthStatus>('/api/health')
   } catch {
     return {
       mode: 'fallback',
@@ -53,6 +148,14 @@ export async function getAiHealth(): Promise<AiHealthStatus> {
       provider: 'fallback',
     }
   }
+}
+
+export async function getGameBootstrap(): Promise<GameBootstrap> {
+  return getJson<GameBootstrap>('/api/game/bootstrap')
+}
+
+export async function getAdminBootstrap(): Promise<AdminBootstrap> {
+  return getJson<AdminBootstrap>('/api/admin/bootstrap', AI_BATCH_TIMEOUT_MS, getAdminHeaders())
 }
 
 export async function getAiReaction(
@@ -94,6 +197,26 @@ export async function getAiQuestion(
   }
 }
 
+export async function getAiQuestionBatch(
+  session: SessionState,
+  fallbackSeeds: KnowledgeWave[],
+  mode: 'boot' | 'background' = 'boot',
+): Promise<MissionQuestion[]> {
+  try {
+    return await postJson<MissionQuestion[]>(
+      '/api/ai/question-batch',
+      {
+        session,
+        seeds: fallbackSeeds,
+        mode,
+      },
+      AI_BATCH_TIMEOUT_MS,
+    )
+  } catch {
+    return fallbackSeeds.map((seed) => buildFallbackQuestion(seed))
+  }
+}
+
 export async function getFinaleProfile(
   session: SessionState,
   questionCount: number,
@@ -107,4 +230,99 @@ export async function getFinaleProfile(
   } catch {
     return getFallbackFinale(session)
   }
+}
+
+export async function importDefaultQuestions(): Promise<{ inserted: number; totalDefaults: number }> {
+  return requestAdminJson('/api/admin/questions/import-defaults', { method: 'POST' }, AI_TIMEOUT_MS)
+}
+
+export async function generateAiQuestions(
+  payload: AiQuestionGenerationRequest,
+): Promise<AiQuestionGenerationResult> {
+  return requestAdminJson<AiQuestionGenerationResult>(
+    '/api/admin/questions/generate',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    AI_BATCH_TIMEOUT_MS,
+  )
+}
+
+export async function saveQuestion(
+  payload: Record<string, unknown>,
+  questionId?: number,
+): Promise<AdminBootstrap['questions'][number]> {
+  const url = questionId ? `/api/admin/questions/${questionId}` : '/api/admin/questions'
+  const method = questionId ? 'PUT' : 'POST'
+  return requestAdminJson<AdminBootstrap['questions'][number]>(
+    url,
+    {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    AI_BATCH_TIMEOUT_MS,
+  )
+}
+
+export async function deleteQuestion(questionId: number): Promise<void> {
+  await requestAdminJson<void>(
+    `/api/admin/questions/${questionId}`,
+    { method: 'DELETE' },
+    AI_TIMEOUT_MS,
+  )
+}
+
+export async function saveTtsProfile(
+  payload: Record<string, unknown>,
+  profileId?: number,
+): Promise<ManagedTtsProfile> {
+  const url = profileId ? `/api/admin/tts/profiles/${profileId}` : '/api/admin/tts/profiles'
+  const method = profileId ? 'PUT' : 'POST'
+  return requestAdminJson<ManagedTtsProfile>(
+    url,
+    {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    AI_BATCH_TIMEOUT_MS,
+  )
+}
+
+export async function activateTtsProfile(profileId: number): Promise<ManagedTtsProfile> {
+  return requestAdminJson<ManagedTtsProfile>(
+    `/api/admin/tts/profiles/${profileId}/activate`,
+    { method: 'POST' },
+    AI_TIMEOUT_MS,
+  )
+}
+
+export async function synthesizeTtsPreview(
+  text: string,
+  profileId?: number,
+  contextTag = 'preview',
+): Promise<TtsGenerationRecord> {
+  return requestAdminJson<TtsGenerationRecord>(
+    '/api/admin/tts/synthesize',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, profileId, contextTag }),
+    },
+    AI_BATCH_TIMEOUT_MS,
+  )
+}
+
+export async function synthesizeGameSpeech(
+  text: string,
+  contextTag = 'gameplay',
+): Promise<TtsGenerationRecord> {
+  return postJson<TtsGenerationRecord>(
+    '/api/game/tts/speak',
+    { text, contextTag },
+    AI_BATCH_TIMEOUT_MS,
+  )
 }

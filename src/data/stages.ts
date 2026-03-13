@@ -3,7 +3,7 @@ export type RewardType = 'ammo' | 'shield' | 'overdrive'
 export interface KnowledgeChoice {
   id: string
   label: string
-  tag: string
+  tag?: string
 }
 
 export interface KnowledgeWave {
@@ -16,6 +16,8 @@ export interface KnowledgeWave {
   supplement: string
   explanation: string
   choices: KnowledgeChoice[]
+  stageTag?: string
+  priority?: number
 }
 
 export interface BossStage {

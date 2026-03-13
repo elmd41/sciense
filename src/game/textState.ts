@@ -8,7 +8,7 @@ export function buildTextState(state: GameRuntime) {
     player: {
       x: round(state.player.x),
       y: round(state.player.y),
-      hp: state.player.shield,
+      hp: state.player.hp,
       weaponLevel: state.player.weaponLevel,
       overdriveMs: round(state.player.overdriveMs),
     },

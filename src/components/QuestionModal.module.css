@@ -94,10 +94,47 @@
   gap: 18px;
 }
 
+.feedbackPositive {
+  padding: 6px 0 2px;
+  padding-left: 18px;
+  border-left: 5px solid rgba(138, 244, 208, 0.88);
+}
+
+.feedbackNegative {
+  padding: 6px 0 2px;
+  padding-left: 18px;
+  border-left: 5px solid rgba(255, 158, 126, 0.92);
+}
+
+.resultBadge {
+  width: fit-content;
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: rgba(97, 243, 255, 0.14);
+  color: #71f4ff;
+}
+
+.feedbackNegative .resultBadge {
+  background: rgba(255, 143, 106, 0.16);
+  color: #ff9e7e;
+}
+
 .feedbackTitle {
   margin: 0;
   font-size: 34px;
   font-weight: 900;
+}
+
+.feedbackPositive .feedbackTitle {
+  color: #8af4d0;
+}
+
+.feedbackNegative .feedbackTitle {
+  color: #ff9e7e;
 }
 
 .feedbackBody {
@@ -120,9 +157,56 @@
   font-weight: 900;
 }
 
+.continuePositive {
+  box-shadow: 0 18px 40px rgba(97, 243, 255, 0.18);
+}
+
+.continueNegative {
+  background: linear-gradient(135deg, #ffad88, #ffd36c);
+  box-shadow: 0 18px 40px rgba(255, 143, 106, 0.18);
+}
+
 .loading {
   padding: 46px 0 24px;
   color: rgba(237, 250, 255, 0.84);
   font-size: 22px;
   text-align: center;
+}
+
+.answerAudit {
+  display: grid;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.auditRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  min-height: 58px;
+  padding: 0 18px;
+  border-radius: 18px;
+  background: rgba(10, 25, 39, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.auditLabel {
+  color: rgba(215, 251, 255, 0.68);
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.auditValue {
+  font-size: 24px;
+  font-weight: 900;
+}
+
+.auditCorrect {
+  color: #8af4d0;
+}
+
+.auditWrong {
+  color: #ff9e7e;
 }

@@ -1,0 +1,5 @@
+fastapi>=0.123,<0.124
+uvicorn>=0.38,<0.39
+openai>=2.8,<3
+python-dotenv>=1.1,<2
+httpx>=0.28,<1
