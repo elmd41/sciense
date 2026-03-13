@@ -18,7 +18,17 @@ import {
 
 export type Scene = 'menu' | 'battle' | 'question' | 'stage-clear' | 'game-over' | 'finale'
 export type SignalMode = 'live' | 'fallback'
-export type BossTelegraphKind = 'gear-lock' | 'forge-fan' | 'titan-grid' | null
+export type BossTelegraphKind =
+  | 'sentinel-lock'
+  | 'sentinel-scissors'
+  | 'sentinel-drop'
+  | 'forge-fan'
+  | 'forge-columns'
+  | 'forge-barrage'
+  | 'titan-grid'
+  | 'titan-pincer'
+  | 'titan-array'
+  | null
 
 export interface Star {
   x: number
@@ -58,6 +68,7 @@ export interface BossState {
   hp: number
   maxHp: number
   enraged: boolean
+  attackCycle: number
   dir: number
   fireCooldownMs: number
   hitFlashMs: number
@@ -172,6 +183,7 @@ export function createBoss(stage: BossStage): BossState {
     hp: scaledHp,
     maxHp: scaledHp,
     enraged: false,
+    attackCycle: 0,
     dir: 1,
     fireCooldownMs: 900,
     hitFlashMs: 0,

@@ -1,60 +1,198 @@
 import { GAME_HEIGHT, GAME_WIDTH } from '../config'
 import { getActiveStage, type GameRuntime } from '../runtime'
-import { getBossThreatLabel, isBossEnraged } from '../bossPatterns'
+import {
+  getBossThreatLabel,
+  getForgeBlockedLaneXs,
+  getTitanBlockedLaneXs,
+  isBossEnraged,
+} from '../bossPatterns'
 import { DISPLAY_FONT, UI_FONT, withAlpha } from './shared'
+
+function drawEngineGlow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radiusX: number,
+  radiusY: number,
+  color: string,
+  intensity = 1,
+) {
+  const glow = ctx.createRadialGradient(x, y, 6, x, y, Math.max(radiusX, radiusY) * 1.4)
+  glow.addColorStop(0, withAlpha(color, 0.64 * intensity))
+  glow.addColorStop(0.5, withAlpha(color, 0.24 * intensity))
+  glow.addColorStop(1, withAlpha(color, 0))
+  ctx.fillStyle = glow
+  ctx.beginPath()
+  ctx.ellipse(x, y, radiusX, radiusY, 0, 0, Math.PI * 2)
+  ctx.fill()
+}
+
+function drawHullShadow(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  offsetY: number,
+) {
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.34)'
+  ctx.beginPath()
+  ctx.ellipse(0, offsetY, width, height, 0, 0, Math.PI * 2)
+  ctx.fill()
+}
+
+function drawThrusterTrail(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  length: number,
+  color: string,
+  sway = 0,
+) {
+  const gradient = ctx.createLinearGradient(x, y, x + sway, y + length)
+  gradient.addColorStop(0, withAlpha(color, 0.64))
+  gradient.addColorStop(0.55, withAlpha(color, 0.2))
+  gradient.addColorStop(1, withAlpha(color, 0))
+  ctx.fillStyle = gradient
+  ctx.beginPath()
+  ctx.moveTo(x - width, y)
+  ctx.quadraticCurveTo(x - width * 0.4 + sway, y + length * 0.44, x, y + length)
+  ctx.quadraticCurveTo(x + width * 0.4 + sway, y + length * 0.44, x + width, y)
+  ctx.closePath()
+  ctx.fill()
+}
+
+function drawWarningColumn(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  width: number,
+  topY: number,
+  bottomY: number,
+  color: string,
+  alpha: number,
+) {
+  ctx.fillStyle = withAlpha(color, alpha * 0.18)
+  ctx.beginPath()
+  ctx.roundRect(x - width / 2, topY, width, bottomY - topY, 14)
+  ctx.fill()
+
+  ctx.strokeStyle = withAlpha(color, alpha + 0.08)
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  ctx.moveTo(x, topY)
+  ctx.lineTo(x, bottomY)
+  ctx.stroke()
+}
 
 function drawInterceptorBoss(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   const noseLift = Math.sin(state.clockMs / 640) * 5
+  const thrusterPulse = 0.72 + (Math.sin(state.clockMs / 180) + 1) * 0.14
 
   ctx.save()
-  ctx.rotate(Math.sin(state.clockMs / 980) * 0.04)
+  ctx.rotate(Math.sin(state.clockMs / 980) * 0.05)
 
-  ctx.fillStyle = '#121d2a'
+  drawHullShadow(ctx, 108, 26, 146)
+  drawEngineGlow(ctx, -58, 116, 38, 24, '#61f3ff', thrusterPulse)
+  drawEngineGlow(ctx, 58, 116, 38, 24, '#61f3ff', thrusterPulse)
+  drawThrusterTrail(ctx, -58, 110, 18, 62, '#61f3ff', -8)
+  drawThrusterTrail(ctx, 58, 110, 18, 62, '#61f3ff', 8)
+
+  ctx.fillStyle = state.boss.hitFlashMs > 0 ? '#d8eef7' : '#111c28'
   ctx.beginPath()
-  ctx.moveTo(0, -126 + noseLift)
-  ctx.lineTo(36, -78)
-  ctx.lineTo(122, -12)
-  ctx.lineTo(86, 18)
-  ctx.lineTo(134, 94)
-  ctx.lineTo(30, 56)
-  ctx.lineTo(0, 122)
-  ctx.lineTo(-30, 56)
-  ctx.lineTo(-134, 94)
-  ctx.lineTo(-86, 18)
-  ctx.lineTo(-122, -12)
-  ctx.lineTo(-36, -78)
+  ctx.moveTo(0, -138 + noseLift)
+  ctx.lineTo(28, -104)
+  ctx.lineTo(92, -34)
+  ctx.lineTo(148, 6)
+  ctx.lineTo(102, 34)
+  ctx.lineTo(126, 90)
+  ctx.lineTo(44, 72)
+  ctx.lineTo(22, 132)
+  ctx.lineTo(0, 116)
+  ctx.lineTo(-22, 132)
+  ctx.lineTo(-44, 72)
+  ctx.lineTo(-126, 90)
+  ctx.lineTo(-102, 34)
+  ctx.lineTo(-148, 6)
+  ctx.lineTo(-92, -34)
+  ctx.lineTo(-28, -104)
   ctx.closePath()
   ctx.fill()
 
-  ctx.strokeStyle = 'rgba(97,243,255,0.9)'
+  ctx.strokeStyle = 'rgba(97,243,255,0.92)'
   ctx.lineWidth = 6
   ctx.stroke()
 
-  ctx.fillStyle = '#1e3446'
+  ctx.fillStyle = '#20394e'
   ctx.beginPath()
-  ctx.moveTo(0, -92)
-  ctx.lineTo(24, -34)
-  ctx.lineTo(0, 22)
-  ctx.lineTo(-24, -34)
+  ctx.moveTo(0, -94)
+  ctx.lineTo(20, -42)
+  ctx.lineTo(16, 18)
+  ctx.lineTo(0, 32)
+  ctx.lineTo(-16, 18)
+  ctx.lineTo(-20, -42)
   ctx.closePath()
   ctx.fill()
 
   ctx.fillStyle = '#61f3ff'
   ctx.beginPath()
-  ctx.ellipse(0, -28, 18, 34, 0, 0, Math.PI * 2)
+  ctx.ellipse(0, -26, 18, 32, 0, 0, Math.PI * 2)
   ctx.fill()
 
+  ctx.fillStyle = '#89f4ff'
+  ctx.beginPath()
+  ctx.roundRect(-6, -148, 12, 34, 6)
+  ctx.fill()
+
+  ctx.fillStyle = '#162a38'
+  ctx.beginPath()
+  ctx.roundRect(-12, 40, 24, 46, 10)
+  ctx.fill()
+
+  ctx.fillStyle = 'rgba(97,243,255,0.3)'
+  ctx.beginPath()
+  ctx.roundRect(-8, 48, 16, 9, 4)
+  ctx.roundRect(-8, 62, 16, 9, 4)
+  ctx.fill()
+
+  ctx.strokeStyle = 'rgba(97,243,255,0.28)'
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  ctx.moveTo(0, -108)
+  ctx.lineTo(0, 104)
+  ctx.moveTo(-84, -20)
+  ctx.lineTo(-18, 44)
+  ctx.moveTo(84, -20)
+  ctx.lineTo(18, 44)
+  ctx.stroke()
+
   ;[-1, 1].forEach((side) => {
-    ctx.fillStyle = 'rgba(97,243,255,0.25)'
+    ctx.fillStyle = '#172a39'
     ctx.beginPath()
-    ctx.roundRect(side * 56 - 12, 40, 24, 56, 10)
+    ctx.moveTo(side * 70, -12)
+    ctx.lineTo(side * 136, 8)
+    ctx.lineTo(side * 112, 58)
+    ctx.lineTo(side * 54, 48)
+    ctx.closePath()
     ctx.fill()
 
-    ctx.fillStyle = isBossEnraged(state) ? 'rgba(255,193,107,0.95)' : 'rgba(97,243,255,0.8)'
+    ctx.fillStyle = 'rgba(97,243,255,0.26)'
     ctx.beginPath()
-    ctx.moveTo(side * 56, 98)
-    ctx.lineTo(side * 42, 138)
-    ctx.lineTo(side * 18, 94)
+    ctx.roundRect(side * 52 - 12, 36, 24, 54, 10)
+    ctx.fill()
+
+    ctx.fillStyle = 'rgba(97,243,255,0.2)'
+    ctx.beginPath()
+    ctx.moveTo(side * 82, 12)
+    ctx.lineTo(side * 126, 22)
+    ctx.lineTo(side * 98, 46)
+    ctx.lineTo(side * 62, 36)
+    ctx.closePath()
+    ctx.fill()
+
+    ctx.fillStyle = isBossEnraged(state) ? '#ffc16b' : '#8af4ff'
+    ctx.beginPath()
+    ctx.moveTo(side * 54, 98)
+    ctx.lineTo(side * 40, 142)
+    ctx.lineTo(side * 18, 96)
     ctx.closePath()
     ctx.fill()
   })
@@ -63,84 +201,138 @@ function drawInterceptorBoss(ctx: CanvasRenderingContext2D, state: GameRuntime) 
 }
 
 function drawBomberBoss(ctx: CanvasRenderingContext2D, state: GameRuntime) {
-  const wingPulse = isBossEnraged(state) ? Math.sin(state.clockMs / 180) * 8 : 0
+  const wingPulse = isBossEnraged(state) ? Math.sin(state.clockMs / 180) * 10 : 0
+  const thrusterPulse = 0.76 + (Math.sin(state.clockMs / 210) + 1) * 0.12
 
   ctx.save()
   ctx.rotate(Math.sin(state.clockMs / 1100) * 0.05)
 
-  ctx.fillStyle = '#171f2b'
+  drawHullShadow(ctx, 124, 30, 150)
+  drawEngineGlow(ctx, -102, 94, 44, 26, '#ffc16b', thrusterPulse)
+  drawEngineGlow(ctx, 102, 94, 44, 26, '#ffc16b', thrusterPulse)
+  drawThrusterTrail(ctx, -102, 90, 20, 72, '#ffc16b', -10)
+  drawThrusterTrail(ctx, 102, 90, 20, 72, '#ffc16b', 10)
+
+  ctx.fillStyle = state.boss.hitFlashMs > 0 ? '#f6ead2' : '#151d28'
   ctx.beginPath()
-  ctx.moveTo(0, -118)
-  ctx.lineTo(54, -76)
-  ctx.lineTo(146, -20)
-  ctx.lineTo(118, 18 + wingPulse)
-  ctx.lineTo(154, 68)
-  ctx.lineTo(66, 54)
-  ctx.lineTo(44, 120)
-  ctx.lineTo(0, 84)
-  ctx.lineTo(-44, 120)
-  ctx.lineTo(-66, 54)
-  ctx.lineTo(-154, 68)
-  ctx.lineTo(-118, 18 + wingPulse)
-  ctx.lineTo(-146, -20)
-  ctx.lineTo(-54, -76)
+  ctx.moveTo(0, -124)
+  ctx.lineTo(64, -88)
+  ctx.lineTo(152, -18)
+  ctx.lineTo(128, 24 + wingPulse)
+  ctx.lineTo(164, 86)
+  ctx.lineTo(80, 74)
+  ctx.lineTo(52, 132)
+  ctx.lineTo(0, 94)
+  ctx.lineTo(-52, 132)
+  ctx.lineTo(-80, 74)
+  ctx.lineTo(-164, 86)
+  ctx.lineTo(-128, 24 + wingPulse)
+  ctx.lineTo(-152, -18)
+  ctx.lineTo(-64, -88)
   ctx.closePath()
   ctx.fill()
 
-  ctx.strokeStyle = 'rgba(255,193,107,0.92)'
+  ctx.strokeStyle = 'rgba(255,193,107,0.94)'
   ctx.lineWidth = 6
   ctx.stroke()
 
-  ctx.fillStyle = '#2a3640'
+  ctx.fillStyle = '#27313a'
   ctx.beginPath()
-  ctx.roundRect(-34, -54, 68, 128, 22)
+  ctx.roundRect(-38, -68, 76, 146, 24)
   ctx.fill()
 
   ctx.fillStyle = '#ffc16b'
   ctx.beginPath()
-  ctx.ellipse(0, -8, 28, 24, 0, 0, Math.PI * 2)
+  ctx.ellipse(0, -14, 26, 24, 0, 0, Math.PI * 2)
   ctx.fill()
 
+  ctx.fillStyle = '#2a3945'
+  ctx.beginPath()
+  ctx.roundRect(-18, -122, 36, 46, 12)
+  ctx.fill()
+
+  ctx.fillStyle = 'rgba(255,193,107,0.34)'
+  ctx.beginPath()
+  ctx.roundRect(-10, -108, 20, 10, 5)
+  ctx.roundRect(-10, 2, 20, 12, 5)
+  ctx.roundRect(-10, 24, 20, 12, 5)
+  ctx.fill()
+
+  ctx.strokeStyle = 'rgba(255,193,107,0.32)'
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  ctx.moveTo(-116, 10)
+  ctx.lineTo(116, 10)
+  ctx.moveTo(-94, 42)
+  ctx.lineTo(94, 42)
+  ctx.stroke()
+
   ;[-1, 1].forEach((side) => {
-    ctx.fillStyle = '#222f39'
+    ctx.fillStyle = '#202b35'
     ctx.beginPath()
-    ctx.roundRect(side * 96 - 22, -26, 44, 96, 14)
+    ctx.roundRect(side * 102 - 26, -18, 52, 104, 18)
     ctx.fill()
 
-    ctx.fillStyle = isBossEnraged(state) ? 'rgba(255,138,94,0.95)' : 'rgba(255,193,107,0.72)'
+    ctx.fillStyle = 'rgba(255,193,107,0.2)'
     ctx.beginPath()
-    ctx.moveTo(side * 96, 72)
-    ctx.lineTo(side * 80, 116)
-    ctx.lineTo(side * 54, 66)
+    ctx.roundRect(side * 88 - 10, 6, 20, 58, 10)
+    ctx.fill()
+
+    ctx.fillStyle = '#25313b'
+    ctx.beginPath()
+    ctx.moveTo(side * 84, -24)
+    ctx.lineTo(side * 146, -6)
+    ctx.lineTo(side * 128, 24)
+    ctx.lineTo(side * 72, 10)
+    ctx.closePath()
+    ctx.fill()
+
+    ctx.fillStyle = isBossEnraged(state) ? '#ff8f6a' : '#ffd27d'
+    ctx.beginPath()
+    ctx.moveTo(side * 100, 84)
+    ctx.lineTo(side * 84, 134)
+    ctx.lineTo(side * 56, 80)
     ctx.closePath()
     ctx.fill()
   })
+
+  ctx.fillStyle = '#ffb861'
+  ctx.beginPath()
+  ctx.roundRect(-12, -112, 24, 42, 10)
+  ctx.fill()
 
   ctx.restore()
 }
 
 function drawTitanCarrierBoss(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   const pulse = Math.sin(state.clockMs / 420) * 0.18
+  const thrusterPulse = 0.72 + (Math.sin(state.clockMs / 160) + 1) * 0.14
 
   ctx.save()
   ctx.rotate(Math.sin(state.clockMs / 1280) * 0.035)
 
-  ctx.fillStyle = '#101924'
+  drawHullShadow(ctx, 146, 34, 162)
+  ;[-84, -28, 28, 84].forEach((offset) => {
+    drawEngineGlow(ctx, offset, 118, 28, 22, '#9bfec9', thrusterPulse)
+    drawThrusterTrail(ctx, offset, 112, 12, 78, '#9bfec9', offset * 0.06)
+  })
+
+  ctx.fillStyle = state.boss.hitFlashMs > 0 ? '#dcf7e8' : '#101924'
   ctx.beginPath()
-  ctx.moveTo(0, -132)
-  ctx.lineTo(44, -84)
-  ctx.lineTo(148, -28)
-  ctx.lineTo(112, 8)
-  ctx.lineTo(160, 66)
-  ctx.lineTo(82, 54)
-  ctx.lineTo(38, 130)
-  ctx.lineTo(0, 96)
-  ctx.lineTo(-38, 130)
-  ctx.lineTo(-82, 54)
-  ctx.lineTo(-160, 66)
-  ctx.lineTo(-112, 8)
-  ctx.lineTo(-148, -28)
-  ctx.lineTo(-44, -84)
+  ctx.moveTo(0, -138)
+  ctx.lineTo(52, -92)
+  ctx.lineTo(164, -26)
+  ctx.lineTo(130, 10)
+  ctx.lineTo(174, 72)
+  ctx.lineTo(96, 60)
+  ctx.lineTo(48, 140)
+  ctx.lineTo(0, 104)
+  ctx.lineTo(-48, 140)
+  ctx.lineTo(-96, 60)
+  ctx.lineTo(-174, 72)
+  ctx.lineTo(-130, 10)
+  ctx.lineTo(-164, -26)
+  ctx.lineTo(-52, -92)
   ctx.closePath()
   ctx.fill()
 
@@ -150,22 +342,61 @@ function drawTitanCarrierBoss(ctx: CanvasRenderingContext2D, state: GameRuntime)
 
   ctx.fillStyle = '#1a2a36'
   ctx.beginPath()
-  ctx.moveTo(0, -86)
-  ctx.lineTo(30, -18)
-  ctx.lineTo(0, 38)
-  ctx.lineTo(-30, -18)
+  ctx.moveTo(0, -96)
+  ctx.lineTo(34, -18)
+  ctx.lineTo(26, 28)
+  ctx.lineTo(0, 52)
+  ctx.lineTo(-26, 28)
+  ctx.lineTo(-34, -18)
   ctx.closePath()
   ctx.fill()
 
   ctx.fillStyle = '#9bfec9'
   ctx.beginPath()
-  ctx.ellipse(0, -8, 34 + pulse * 14, 26, 0, 0, Math.PI * 2)
+  ctx.ellipse(0, -6, 34 + pulse * 14, 26, 0, 0, Math.PI * 2)
   ctx.fill()
 
+  ctx.fillStyle = '#213544'
+  ctx.beginPath()
+  ctx.roundRect(-24, -126, 48, 34, 12)
+  ctx.fill()
+
+  ctx.fillStyle = 'rgba(155,254,201,0.3)'
+  ctx.beginPath()
+  ctx.roundRect(-16, -118, 32, 10, 5)
+  ctx.roundRect(-16, 10, 32, 10, 5)
+  ctx.roundRect(-16, 28, 32, 10, 5)
+  ctx.fill()
+
+  ctx.strokeStyle = 'rgba(155,254,201,0.28)'
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  ctx.moveTo(-124, 6)
+  ctx.lineTo(124, 6)
+  ctx.moveTo(-112, 42)
+  ctx.lineTo(112, 42)
+  ctx.moveTo(0, -94)
+  ctx.lineTo(0, 104)
+  ctx.stroke()
+
   ;[-1, 1].forEach((side) => {
-    ctx.fillStyle = '#182835'
+    ctx.fillStyle = '#162734'
     ctx.beginPath()
-    ctx.roundRect(side * 78 - 18, 8, 36, 86, 12)
+    ctx.roundRect(side * 84 - 20, 2, 40, 92, 14)
+    ctx.fill()
+
+    ctx.fillStyle = 'rgba(155,254,201,0.22)'
+    ctx.beginPath()
+    ctx.roundRect(side * 84 - 12, 16, 24, 56, 10)
+    ctx.fill()
+
+    ctx.fillStyle = '#1d313d'
+    ctx.beginPath()
+    ctx.moveTo(side * 100, -10)
+    ctx.lineTo(side * 160, 8)
+    ctx.lineTo(side * 140, 38)
+    ctx.lineTo(side * 86, 20)
+    ctx.closePath()
     ctx.fill()
   })
 
@@ -173,10 +404,10 @@ function drawTitanCarrierBoss(ctx: CanvasRenderingContext2D, state: GameRuntime)
     ctx.strokeStyle = 'rgba(155,254,201,0.82)'
     ctx.lineWidth = 3
     ctx.beginPath()
-    ctx.moveTo(-144, -10)
-    ctx.lineTo(144, -10)
-    ctx.moveTo(-108, 40)
-    ctx.lineTo(108, 40)
+    ctx.moveTo(-150, -12)
+    ctx.lineTo(150, -12)
+    ctx.moveTo(-118, 48)
+    ctx.lineTo(118, 48)
     ctx.stroke()
   }
 
@@ -190,38 +421,40 @@ export function drawBoss(ctx: CanvasRenderingContext2D, state: GameRuntime) {
 
   const stage = getActiveStage(state)
   const { x, y, r } = state.boss
+  const hoverOffset = Math.sin(state.clockMs / 520 + state.stageIndex) * 8
 
   ctx.save()
-  ctx.translate(x, y)
+  ctx.translate(x, y + hoverOffset)
 
-  const halo = ctx.createRadialGradient(0, 0, 24, 0, 0, r + 60)
-  halo.addColorStop(0, withAlpha(stage.accent, 0.25))
+  const halo = ctx.createRadialGradient(0, 0, 24, 0, 0, r + 90)
+  halo.addColorStop(0, withAlpha(stage.accent, 0.26))
+  halo.addColorStop(0.58, withAlpha(stage.accent, 0.08))
   halo.addColorStop(1, withAlpha(stage.accent, 0))
   ctx.fillStyle = halo
   ctx.beginPath()
-  ctx.arc(0, 0, r + 64, 0, Math.PI * 2)
+  ctx.ellipse(0, 8, r + 88, r + 42, 0, 0, Math.PI * 2)
   ctx.fill()
 
-  ctx.strokeStyle = withAlpha(stage.accent, 0.72)
+  ctx.strokeStyle = withAlpha(stage.accent, 0.62)
   ctx.lineWidth = 4
   ctx.beginPath()
-  ctx.ellipse(0, 8, r + 42, r * 0.7, 0, 0, Math.PI * 2)
+  ctx.ellipse(0, 18, r + 56, r * 0.58, 0, 0, Math.PI * 2)
   ctx.stroke()
 
   if (isBossEnraged(state)) {
-    ctx.strokeStyle = 'rgba(255,193,107,0.82)'
+    ctx.strokeStyle = 'rgba(255,193,107,0.8)'
     ctx.lineWidth = 4
     ctx.beginPath()
-    ctx.ellipse(0, 10, r + 56, r * 0.84 + Math.sin(state.clockMs / 140) * 6, 0, 0, Math.PI * 2)
+    ctx.ellipse(0, 22, r + 72, r * 0.76 + Math.sin(state.clockMs / 140) * 6, 0, 0, Math.PI * 2)
     ctx.stroke()
   }
 
   if (state.boss.telegraphMs > 0 && state.boss.telegraphTotalMs > 0) {
     const charge = 1 - state.boss.telegraphMs / state.boss.telegraphTotalMs
-    ctx.strokeStyle = withAlpha(stage.accent, 0.35 + charge * 0.5)
+    ctx.strokeStyle = withAlpha(stage.accent, 0.34 + charge * 0.44)
     ctx.lineWidth = 6
     ctx.beginPath()
-    ctx.ellipse(0, 8, r + charge * 24, r * 0.52 + charge * 10, 0, 0, Math.PI * 2)
+    ctx.ellipse(0, 18, r + 12 + charge * 34, r * 0.44 + charge * 12, 0, 0, Math.PI * 2)
     ctx.stroke()
   }
 
@@ -234,10 +467,10 @@ export function drawBoss(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   }
 
   if (state.questionIndex < stage.waves.length) {
-    ctx.strokeStyle = 'rgba(255,193,107,0.78)'
+    ctx.strokeStyle = 'rgba(255,193,107,0.72)'
     ctx.lineWidth = 4
     ctx.beginPath()
-    ctx.ellipse(0, 12, r + 60 + Math.sin(state.clockMs / 160) * 4, r * 0.92, 0, 0, Math.PI * 2)
+    ctx.ellipse(0, 26, r + 86 + Math.sin(state.clockMs / 160) * 4, r * 0.98, 0, 0, Math.PI * 2)
     ctx.stroke()
   }
 
@@ -256,10 +489,10 @@ export function drawBossTelegraph(ctx: CanvasRenderingContext2D, state: GameRunt
   const bossX = state.boss.x
   const bossY = state.boss.y
 
-  if (state.boss.telegraphKind === 'gear-lock') {
+  if (state.boss.telegraphKind === 'sentinel-lock') {
     ctx.strokeStyle = `rgba(97, 243, 255, ${alpha})`
     ctx.lineWidth = 3 + progress * 2
-    ;[-64, 0, 64].forEach((offset) => {
+    ;(isBossEnraged(state) ? [-96, -36, 0, 36, 96] : [-64, 0, 64]).forEach((offset) => {
       ctx.beginPath()
       ctx.moveTo(bossX + offset * 0.35, bossY + 30)
       ctx.lineTo(playerX + offset * 0.2, playerY - 16)
@@ -268,12 +501,33 @@ export function drawBossTelegraph(ctx: CanvasRenderingContext2D, state: GameRunt
     return
   }
 
+  if (state.boss.telegraphKind === 'sentinel-scissors') {
+    ctx.strokeStyle = `rgba(97, 243, 255, ${alpha + 0.04})`
+    ctx.lineWidth = 3 + progress * 2
+    ;[-1, 1].forEach((side) => {
+      ;[-220, -80, 60].forEach((offset) => {
+        ctx.beginPath()
+        ctx.moveTo(bossX + side * 96, bossY + 10)
+        ctx.lineTo(bossX - side * offset, playerY - 24)
+        ctx.stroke()
+      })
+    })
+    return
+  }
+
+  if (state.boss.telegraphKind === 'sentinel-drop') {
+    ;[-112, 112, ...(isBossEnraged(state) ? [-56, 0, 56] : [])].forEach((offset) => {
+      drawWarningColumn(ctx, bossX + offset, 34, bossY + 24, GAME_HEIGHT - 86, '#61f3ff', alpha)
+    })
+    return
+  }
+
   if (state.boss.telegraphKind === 'forge-fan') {
     ctx.fillStyle = `rgba(255, 193, 107, ${alpha * 0.72})`
     ctx.beginPath()
     ctx.moveTo(bossX, bossY + 18)
-    ctx.lineTo(bossX - 260, bossY + 320)
-    ctx.lineTo(bossX + 260, bossY + 320)
+    ctx.lineTo(bossX - 320, bossY + 340)
+    ctx.lineTo(bossX + 320, bossY + 340)
     ctx.closePath()
     ctx.fill()
 
@@ -288,24 +542,68 @@ export function drawBossTelegraph(ctx: CanvasRenderingContext2D, state: GameRunt
     return
   }
 
-  const lanes = [bossX - 280, bossX - 140, bossX, bossX + 140, bossX + 280]
-  ctx.strokeStyle = `rgba(155, 254, 201, ${alpha + 0.04})`
-  ctx.lineWidth = 5
-  lanes.forEach((lane) => {
-    ctx.beginPath()
-    ctx.moveTo(lane, bossY - 18)
-    ctx.lineTo(lane, GAME_HEIGHT - 90)
-    ctx.stroke()
-  })
+  if (state.boss.telegraphKind === 'forge-columns') {
+    getForgeBlockedLaneXs(state).forEach((laneX) => {
+      drawWarningColumn(ctx, laneX, 58, bossY + 28, GAME_HEIGHT - 88, '#ffc16b', alpha)
+    })
+    return
+  }
 
-  ctx.strokeStyle = `rgba(155, 254, 201, ${alpha * 0.9})`
-  ctx.lineWidth = 2
-  ctx.beginPath()
-  ctx.moveTo(bossX - 82, bossY + 4)
-  ctx.lineTo(playerX - 46, playerY - 14)
-  ctx.moveTo(bossX + 82, bossY + 4)
-  ctx.lineTo(playerX + 46, playerY - 14)
-  ctx.stroke()
+  if (state.boss.telegraphKind === 'forge-barrage') {
+    ctx.fillStyle = `rgba(255, 193, 107, ${alpha * 0.18})`
+    ctx.beginPath()
+    ctx.moveTo(bossX - 110, bossY + 8)
+    ctx.lineTo(bossX - 360, bossY + 318)
+    ctx.lineTo(bossX + 30, bossY + 318)
+    ctx.closePath()
+    ctx.fill()
+    ctx.beginPath()
+    ctx.moveTo(bossX + 110, bossY + 8)
+    ctx.lineTo(bossX + 360, bossY + 318)
+    ctx.lineTo(bossX - 30, bossY + 318)
+    ctx.closePath()
+    ctx.fill()
+
+    ctx.strokeStyle = `rgba(255, 193, 107, ${alpha + 0.08})`
+    ctx.lineWidth = 3
+    ;[-1, 1].forEach((side) => {
+      ctx.beginPath()
+      ctx.moveTo(bossX + side * 108, bossY + 8)
+      ctx.lineTo(bossX + side * 320, bossY + 300)
+      ctx.stroke()
+    })
+    return
+  }
+
+  if (state.boss.telegraphKind === 'titan-grid') {
+    getTitanBlockedLaneXs(state).forEach((laneX) => {
+      drawWarningColumn(ctx, laneX, 46, bossY - 12, GAME_HEIGHT - 82, '#9bfec9', alpha)
+    })
+    return
+  }
+
+  if (state.boss.telegraphKind === 'titan-pincer') {
+    ctx.strokeStyle = `rgba(155, 254, 201, ${alpha + 0.04})`
+    ctx.lineWidth = 4
+    ;[-1, 1].forEach((side) => {
+      ;[-64, 0, 64].forEach((offset) => {
+        ctx.beginPath()
+        ctx.moveTo(bossX + side * 118, bossY + 6)
+        ctx.lineTo(playerX + side * offset * 0.4, playerY - 16)
+        ctx.stroke()
+      })
+    })
+    ;[-36, 36].forEach((offset) => {
+      drawWarningColumn(ctx, bossX + offset, 26, bossY + 10, GAME_HEIGHT - 96, '#9bfec9', alpha)
+    })
+    return
+  }
+
+  if (state.boss.telegraphKind === 'titan-array') {
+    ;[-150, 0, 150, ...(isBossEnraged(state) ? [-280, 280] : [])].forEach((offset) => {
+      drawWarningColumn(ctx, bossX + offset, offset === 0 ? 42 : 32, bossY - 4, GAME_HEIGHT - 90, '#9bfec9', alpha)
+    })
+  }
 }
 
 export function drawPlayer(ctx: CanvasRenderingContext2D, state: GameRuntime) {

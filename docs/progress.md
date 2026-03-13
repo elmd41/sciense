@@ -36,3 +36,10 @@ Original prompt: 为科技馆触屏一体机做一个“答题 + AI 结合 + 互
 - Menu/start, stage-clear, and restart CTA rendering was refactored to use centered shared button drawing. Stage clear now has an explicit next-stage button with matching hitbox instead of the old "click anywhere" behavior.
 - Boss silhouettes were redesigned from abstract circular forms toward clearer aircraft / carrier-like hulls so the enemies read more like machines instead of wheels.
 - Re-verified after the button and boss visual pass: `npm run build`, `npm run lint`, and `python -m compileall backend_py` all pass.
+- Boss propulsion polish continued in src/game/rendering/combat.ts: stage-specific thruster trails were added so the interceptor, bomber, and carrier silhouettes read more like flying machines in motion.
+- Re-verified after the propulsion visual pass: 
+pm run build, 
+pm run lint, and python -m compileall backend_py all pass.
+- Boss attack design was reworked around clearer archetypes instead of one pattern per stage: stage 1 now cycles through lock-on, scissors, and drop-line attacks; stage 2 through fan pressure, column denial, and barrage sweeps; stage 3 through grid walls, pincer traps, and array volleys.
+- Telegraphs now match those archetypes more closely, including warning columns for denial patterns and distinct line previews for precision / pincer attacks.
+- Re-verified after the boss behavior pass: `npm run build`, `npm run lint`, and `python -m compileall backend_py` all pass.

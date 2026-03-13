@@ -1,4 +1,5 @@
 import { getActiveStage, round, type GameRuntime } from './runtime'
+import { getBossThreatLabel } from './bossPatterns'
 
 export function buildTextState(state: GameRuntime) {
   return JSON.stringify({
@@ -17,6 +18,8 @@ export function buildTextState(state: GameRuntime) {
       hp: round(state.boss.hp),
       maxHp: state.boss.maxHp,
       x: round(state.boss.x),
+      attack: state.boss.telegraphKind,
+      threat: getBossThreatLabel(state),
     },
     questionState: {
       paused: state.questionPaused,
