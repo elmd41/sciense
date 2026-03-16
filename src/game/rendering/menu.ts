@@ -1,4 +1,4 @@
-import { bossStages } from '../../data/stages'
+﻿import { bossStages } from '../../data/stages'
 import { START_BUTTON } from '../config'
 import { createBoss, createPlayer, type GameRuntime } from '../runtime'
 import { drawBoss, drawPlayer } from './combat'
@@ -23,7 +23,7 @@ function drawPhaseChip(
 
   ctx.fillStyle = accent
   ctx.font = `700 14px ${DISPLAY_FONT}`
-  ctx.fillText('PHASE', x + 22, y + 29)
+  ctx.fillText('阶段', x + 22, y + 29)
 
   ctx.fillStyle = '#f6fdff'
   ctx.font = `900 34px ${UI_FONT}`
@@ -68,7 +68,12 @@ export function drawMenu(ctx: CanvasRenderingContext2D, state: GameRuntime) {
 
   ctx.fillStyle = '#d7edf6'
   ctx.font = `800 30px ${UI_FONT}`
-  ctx.fillText('拖动飞船', left, 342)
+  ctx.fillText('拖动飞船闪避弹幕', left, 342)
+  ctx.font = `700 24px ${UI_FONT}`
+  ctx.fillText('随机出题 · 战术强化 · 过载爆发', left, 384)
+  ctx.fillStyle = 'rgba(232,253,255,0.76)'
+  ctx.font = `600 20px ${UI_FONT}`
+  ctx.fillText('每个 Boss 会在关键血线打开知识门，判断正确即可获得随机强化，连续两次判断失误则失去本轮奖励。', left, 426, 470)
 
   drawActionButton(ctx, {
     ...START_BUTTON,
@@ -77,7 +82,7 @@ export function drawMenu(ctx: CanvasRenderingContext2D, state: GameRuntime) {
     stroke: '#ffc16b',
     glow: `rgba(255, 193, 107, ${0.34 + pulse * 0.28})`,
     title: isBootLoading ? '装填中' : '开始任务',
-    subtitle: isBootLoading ? '题库预热中' : '点击进入拦截战',
+    subtitle: isBootLoading ? '随机题库预热中' : '点击进入拦截战',
     titleColor: '#fff7e0',
     subtitleColor: '#61f3ff',
   })

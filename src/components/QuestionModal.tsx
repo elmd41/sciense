@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import type {
   MissionQuestion,
@@ -14,13 +14,16 @@ interface QuestionModalProps {
   attempts: number
   question: MissionQuestion | null
   result: QuestionResolution | null
+  continueUnlockAtMs: number
+  rewardType: RewardKind | null
+  rewardValue: number
   onAnswer: (choiceId: string, choiceLabel: string, choiceIndex: number) => void
   onContinue: () => void
 }
 
 const rewardLabels: Record<RewardKind, string> = {
-  weapon: '答对升级武器',
-  shield: '答对恢复生命',
+  weapon: '答对激活火力模组',
+  shield: '答对补充护盾',
   overdrive: '答对触发过载',
 }
 
@@ -30,41 +33,67 @@ const sourceLabels: Record<string, string> = {
   fallback: '保底题',
 }
 
+function formatRewardText(reason: QuestionFlowReason, rewardType: RewardKind | null, rewardValue: number) {
+  if (reason === 'revive') {
+    return '通过后原地复飞'
+  }
+
+  if (!rewardType) {
+    return '答对获得战术强化'
+  }
+
+  if (rewardType === 'shield') {
+    return `${rewardLabels[rewardType]} +${rewardValue}`
+  }
+
+  if (rewardType === 'weapon') {
+    return rewardLabels[rewardType]
+  }
+
+  return `${rewardLabels[rewardType]} ${Math.round(rewardValue / 1000)}s`
+}
+
 export function QuestionModal({
   loading,
   reason,
   attempts,
   question,
   result,
+  continueUnlockAtMs,
+  rewardType,
+  rewardValue,
   onAnswer,
   onContinue,
 }: QuestionModalProps) {
   const feedbackTone = result ? (result.isCorrect ? styles.feedbackPositive : styles.feedbackNegative) : ''
   const continueTone = result ? (result.isCorrect ? styles.continuePositive : styles.continueNegative) : ''
 
-  const rewardText = useMemo(() => {
-    if (!question) {
-      return ''
-    }
-
-    if (reason === 'revive') {
-      return '通过后原地复飞'
-    }
-
-    if (question.rewardType === 'shield') {
-      return `${rewardLabels[question.rewardType]} +${question.rewardValue}`
-    }
-
-    if (question.rewardType === 'weapon') {
-      return rewardLabels[question.rewardType]
-    }
-
-    return `${rewardLabels[question.rewardType]} ${Math.round(question.rewardValue / 1000)}s`
-  }, [question, reason])
+  const rewardText = useMemo(
+    () => formatRewardText(reason, rewardType, rewardValue),
+    [reason, rewardType, rewardValue],
+  )
+  const [now, setNow] = useState(() => performance.now())
 
   const sourceLabel = !question
     ? ''
     : sourceLabels[question.source] ?? question.source
+
+  useEffect(() => {
+    if (!result) {
+      return undefined
+    }
+
+    const timer = window.setInterval(() => {
+      setNow(performance.now())
+    }, 100)
+
+    return () => window.clearInterval(timer)
+  }, [result, continueUnlockAtMs])
+
+  const effectiveNow = result ? Math.max(now, continueUnlockAtMs - 3000) : now
+  const remainingMs = result ? Math.max(0, continueUnlockAtMs - effectiveNow) : 0
+  const explanationLocked = remainingMs > 0
+  const explanationProgress = result ? Math.max(0, Math.min(1, 1 - remainingMs / 3000)) : 0
 
   return (
     <div className={styles.backdrop}>
@@ -75,14 +104,14 @@ export function QuestionModal({
               ? `紧急复飞 · ${sourceLabel}`
               : `知识关卡 · ${sourceLabel}`}
           </span>
-          {question ? <span className={styles.reward}>{rewardText}</span> : null}
+          <span className={styles.reward}>{rewardText}</span>
         </div>
 
         {loading || !question ? (
           <div className={styles.loading}>
             {reason === 'revive'
               ? '馆长正在调取紧急复飞题目…'
-              : '馆长正在调取本轮题库题目…'}
+              : '馆长正在调取本轮随机题目…'}
           </div>
         ) : result ? (
           <div className={`${styles.feedback} ${feedbackTone}`}>
@@ -90,17 +119,41 @@ export function QuestionModal({
               {result.isCorrect ? '回答正确' : '回答错误'}
             </div>
             <h2 className={styles.feedbackTitle}>
-              {result.isCorrect ? (reason === 'revive' ? '复飞成功' : '回答正确') : '回答错误'}
+              {result.isCorrect ? (reason === 'revive' ? '复飞成功' : '判断正确') : '判断失误'}
             </h2>
-            <p className={styles.feedbackBody}>{result.explanation}</p>
-            <button type="button" className={`${styles.continue} ${continueTone}`} onClick={onContinue}>
+
+            <div className={styles.explainerCard}>
+              <div className={styles.explainerHeader}>
+                <span className={styles.explainerLabel}>讲解已锁定</span>
+                <span className={styles.explainerTimer}>
+                  {explanationLocked ? `强制阅读 ${Math.ceil(remainingMs / 1000)}s` : '讲解完成'}
+                </span>
+              </div>
+              <p className={styles.feedbackBody}>
+                {result.explanation}
+                {!result.isCorrect && reason === 'stage' && attempts >= 1 ? ' 本轮强化窗口将关闭。' : ''}
+              </p>
+              <div className={styles.explainerTrack}>
+                <div className={styles.explainerFill} style={{ transform: `scaleX(${explanationProgress})` }} />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className={`${styles.continue} ${continueTone}`}
+              onClick={onContinue}
+              disabled={explanationLocked}
+            >
               {result.isCorrect
                 ? reason === 'revive'
                   ? '立即复飞'
                   : '继续战斗'
                 : reason === 'revive' && attempts >= 1
                   ? '任务失败'
-                  : '重新作答'}
+                  : reason === 'stage' && attempts >= 1
+                    ? '失去强化，继续战斗'
+                    : '再试一次'}
+              {explanationLocked ? ` · ${Math.ceil(remainingMs / 1000)}s` : ''}
             </button>
 
             <div className={styles.answerAudit}>
@@ -126,7 +179,9 @@ export function QuestionModal({
             <p className={styles.topic}>
               {reason === 'revive'
                 ? `${question.topic} · 回答后才能恢复飞行`
-                : `${question.topic} · 回答后才能继续压制 Boss 核心`}
+                : attempts >= 1
+                  ? `${question.topic} · 再错一次将失去本轮强化`
+                  : `${question.topic} · 回答后才能继续压制 Boss 核心`}
             </p>
 
             <div className={styles.choices}>

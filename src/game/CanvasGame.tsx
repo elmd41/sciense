@@ -1,4 +1,4 @@
-import {
+﻿import {
   useCallback,
   useEffect,
   useRef,
@@ -40,6 +40,8 @@ import {
   type GameRuntime,
 } from './runtime'
 
+const BATTLE_HOLD_MS = 150
+
 export function CanvasGame() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const runtimeRef = useRef<GameRuntime | null>(null)
@@ -47,6 +49,8 @@ export function CanvasGame() {
   const lastTimeRef = useRef<number>(0)
   const questionRequestRef = useRef(0)
   const questionBatchRequestRef = useRef(0)
+  const battleHoldTimerRef = useRef<number | null>(null)
+  const battlePendingPointerRef = useRef<{ x: number; y: number } | null>(null)
 
   const [modal, setModal] = useState<ModalState | null>(null)
   const modalRef = useRef<ModalState | null>(null)
@@ -92,6 +96,29 @@ export function CanvasGame() {
     )
   }, [])
 
+  const setPlayerTargetX = useCallback((runtime: GameRuntime, nextX: number) => {
+    const clampedX = clamp(nextX, 136, 1464)
+    runtime.player.targetX = clampedX
+    if (clampedX > runtime.player.x + 6) {
+      runtime.player.facing = 1
+    } else if (clampedX < runtime.player.x - 6) {
+      runtime.player.facing = -1
+    }
+  }, [])
+
+  const clearBattleHold = useCallback(() => {
+    if (battleHoldTimerRef.current !== null) {
+      window.clearTimeout(battleHoldTimerRef.current)
+      battleHoldTimerRef.current = null
+    }
+
+    battlePendingPointerRef.current = null
+    const runtime = runtimeRef.current
+    if (runtime) {
+      runtime.pointerDown = false
+    }
+  }, [])
+
   const beginMission = useCallback(async () => {
     const runtime = runtimeRef.current
     if (!runtime || isQuestionBankBlocking(runtime)) {
@@ -102,7 +129,7 @@ export function CanvasGame() {
     setModal(null)
     startMission(runtime)
     renderCurrentFrame(canvasRef.current, runtime)
-    await prepareQuestionCycle('后台题库正在装填本轮题目。')
+    await prepareQuestionCycle('后台题库正在装填本轮随机题目。')
   }, [invalidateQuestionFlows, prepareQuestionCycle])
 
   useEffect(() => {
@@ -125,6 +152,12 @@ export function CanvasGame() {
 
     const runtime = createRuntime()
     runtimeRef.current = runtime
+    if (import.meta.env.DEV) {
+      window.__game_test_api = {
+        runtime,
+        modalRef,
+      }
+    }
     renderGame(ctx, runtime)
 
     const handleCommands = (commands: EngineCommand[]) => {
@@ -173,11 +206,11 @@ export function CanvasGame() {
           runtime.questionSeedDeck = []
         }
         runtime.tts = bootstrapResult.value.tts
-        configureManagedTts(bootstrapResult.value.tts)
+        configureManagedTts(null)
         pushHudMessage(
           runtime,
           bootstrapResult.value.questionSeedCount > 0
-            ? `后台已装载 ${bootstrapResult.value.questionSeedCount} 道题库种子。`
+            ? `后台已装载 ${bootstrapResult.value.questionSeedCount} 道随机题目种子。`
             : '未发现后台题库，继续使用本地默认题库。',
           bootstrapResult.value.questionSeedCount > 0 ? 'supportive' : 'watchful',
           3600,
@@ -187,7 +220,7 @@ export function CanvasGame() {
       }
 
       renderGame(ctx, runtime)
-      void prepareQuestionCycle('后台题库正在预加载本轮题目。')
+      void prepareQuestionCycle('后台题库正在预加载本轮随机题目。')
     })
 
     const tick = (timestamp: number) => {
@@ -223,32 +256,21 @@ export function CanvasGame() {
         }
       }
 
-      if (current.scene === 'menu' && (event.key === 'Enter' || event.key === ' ')) {
-        void beginMission()
-      }
-
-      if (current.scene === 'stage-clear' && event.key === 'Enter') {
-        invalidateQuestionFlows()
-        continueAfterStageClear(current)
-        if ((current.scene as GameRuntime['scene']) === 'finale') {
-          void launchFinaleFlow(runtimeRef, canvasRef, current)
-        } else {
-          void prepareQuestionCycle('后台题库正在装填下一阶段题目。')
-        }
-      }
-
-      if ((current.scene === 'game-over' || current.scene === 'finale') && event.key === 'Enter') {
-        setModal(null)
-        void beginMission()
-      }
-
-      if (current.scene === 'battle') {
-        if (event.key === 'ArrowLeft' || event.key.toLowerCase() === 'a') {
-          current.player.targetX = clamp(current.player.targetX - 170, 136, 1464)
-        }
-
-        if (event.key === 'ArrowRight' || event.key.toLowerCase() === 'd') {
-          current.player.targetX = clamp(current.player.targetX + 170, 136, 1464)
+      if (import.meta.env.DEV && event.key === 'Enter') {
+        if (current.scene === 'menu') {
+          void beginMission()
+        } else if (current.scene === 'stage-clear') {
+          invalidateQuestionFlows()
+          continueAfterStageClear(current)
+          renderCurrentFrame(canvasRef.current, current)
+          if ((current.scene as GameRuntime['scene']) === 'finale') {
+            void launchFinaleFlow(runtimeRef, canvasRef, current)
+          } else {
+            void prepareQuestionCycle('后台题库正在装填下一阶段随机题目。')
+          }
+        } else if (current.scene === 'game-over' || current.scene === 'finale') {
+          setModal(null)
+          void beginMission()
         }
       }
 
@@ -262,12 +284,14 @@ export function CanvasGame() {
         window.cancelAnimationFrame(frameRef.current)
       }
 
+      clearBattleHold()
       window.removeEventListener('keydown', onKeyDown)
       stopManagedSpeech()
       delete window.render_game_to_text
       delete window.advanceTime
+      delete window.__game_test_api
     }
-  }, [beginMission, invalidateQuestionFlows, prepareQuestionCycle])
+  }, [beginMission, clearBattleHold, invalidateQuestionFlows, prepareQuestionCycle, setPlayerTargetX])
 
   const handleAnswer = (choiceId: string, choiceLabel: string, choiceIndex: number) => {
     const currentModal = modalRef.current
@@ -282,6 +306,8 @@ export function CanvasGame() {
       choiceLabel,
       choiceIndex,
       currentModal.openedAtMs,
+      currentModal.rewardType,
+      currentModal.rewardValue,
     )
     if (!resolution) {
       return
@@ -303,7 +329,10 @@ export function CanvasGame() {
       reason: currentModal.reason,
       question: currentModal.question,
       result: resolution,
+      continueUnlockAtMs: performance.now() + 3000,
       attempts: currentModal.attempts,
+      rewardType: currentModal.rewardType,
+      rewardValue: currentModal.rewardValue,
     })
   }
 
@@ -311,6 +340,10 @@ export function CanvasGame() {
     const currentModal = modalRef.current
     const runtime = runtimeRef.current
     if (!currentModal?.result || !runtime) {
+      return
+    }
+
+    if (currentModal.continueUnlockAtMs > performance.now()) {
       return
     }
 
@@ -327,16 +360,24 @@ export function CanvasGame() {
         return
       }
 
+      if (currentModal.reason === 'stage' && nextAttempts >= 2) {
+        applyQuestionResolution(runtime, currentModal.result, currentModal.reason, false)
+        setModal(null)
+        renderCurrentFrame(canvasRef.current, runtime)
+        return
+      }
+
       setModal({
         ...currentModal,
         result: null,
+        continueUnlockAtMs: 0,
         openedAtMs: performance.now(),
         attempts: nextAttempts,
       })
       return
     }
 
-    applyQuestionResolution(runtime, currentModal.result, currentModal.reason)
+    applyQuestionResolution(runtime, currentModal.result, currentModal.reason, true)
     setModal(null)
     renderCurrentFrame(canvasRef.current, runtime)
 
@@ -355,7 +396,7 @@ export function CanvasGame() {
     const point = getCanvasPoint(canvas, clientX, clientY)
 
     if (runtime.scene === 'battle') {
-      runtime.player.targetX = clamp(point.x, 136, 1464)
+      setPlayerTargetX(runtime, point.x)
       return
     }
 
@@ -371,7 +412,7 @@ export function CanvasGame() {
       if ((runtime.scene as GameRuntime['scene']) === 'finale') {
         void launchFinaleFlow(runtimeRef, canvasRef, runtime)
       } else {
-        void prepareQuestionCycle('后台题库正在装填下一阶段题目。')
+        void prepareQuestionCycle('后台题库正在装填下一阶段随机题目。')
       }
       return
     }
@@ -392,37 +433,47 @@ export function CanvasGame() {
           height={GAME_HEIGHT}
           onPointerDown={(event) => {
             const runtime = runtimeRef.current
-            if (!runtime) {
+            if (!runtime || runtime.scene === 'question') {
               return
             }
 
-            if (runtime.scene === 'question') {
+            if (runtime.scene === 'battle') {
+              clearBattleHold()
+              battlePendingPointerRef.current = { x: event.clientX, y: event.clientY }
+              battleHoldTimerRef.current = window.setTimeout(() => {
+                const latestRuntime = runtimeRef.current
+                const pendingPointer = battlePendingPointerRef.current
+                battleHoldTimerRef.current = null
+                if (!latestRuntime || latestRuntime.scene !== 'battle' || !pendingPointer) {
+                  return
+                }
+
+                latestRuntime.pointerDown = true
+                handleCanvasAction(pendingPointer.x, pendingPointer.y)
+              }, BATTLE_HOLD_MS)
               return
             }
 
-            runtime.pointerDown = true
             handleCanvasAction(event.clientX, event.clientY)
           }}
           onPointerMove={(event) => {
             const runtime = runtimeRef.current
-            if (!runtime?.pointerDown || runtime.scene !== 'battle') {
+            if (!runtime || runtime.scene !== 'battle') {
               return
             }
 
-            handleCanvasAction(event.clientX, event.clientY)
-          }}
-          onPointerUp={() => {
-            const runtime = runtimeRef.current
-            if (runtime) {
-              runtime.pointerDown = false
+            if (runtime.pointerDown) {
+              handleCanvasAction(event.clientX, event.clientY)
+              return
+            }
+
+            if (battlePendingPointerRef.current) {
+              battlePendingPointerRef.current = { x: event.clientX, y: event.clientY }
             }
           }}
-          onPointerLeave={() => {
-            const runtime = runtimeRef.current
-            if (runtime) {
-              runtime.pointerDown = false
-            }
-          }}
+          onPointerUp={clearBattleHold}
+          onPointerLeave={clearBattleHold}
+          onPointerCancel={clearBattleHold}
         />
 
         {modal ? (
@@ -432,6 +483,9 @@ export function CanvasGame() {
             attempts={modal.attempts}
             question={modal.question}
             result={modal.result}
+            continueUnlockAtMs={modal.continueUnlockAtMs}
+            rewardType={modal.rewardType}
+            rewardValue={modal.rewardValue}
             onAnswer={handleAnswer}
             onContinue={handleContinue}
           />
@@ -440,3 +494,4 @@ export function CanvasGame() {
     </div>
   )
 }
+

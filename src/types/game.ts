@@ -1,4 +1,4 @@
-export type AiMood =
+﻿export type AiMood =
   | 'watchful'
   | 'delighted'
   | 'supportive'

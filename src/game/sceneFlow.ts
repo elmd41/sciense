@@ -1,13 +1,13 @@
-import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
+﻿import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 
 import { buildFallbackQuestion } from '../data/fallbacks'
 import type { KnowledgeWave } from '../data/stages'
 import { getFinaleProfile } from '../lib/ai'
-import { speakManagedText } from '../lib/tts'
 import type {
   MissionQuestion,
   QuestionFlowReason,
   QuestionResolution,
+  RewardKind,
 } from '../types/game'
 import { GAME_HEIGHT, GAME_WIDTH } from './config'
 import { renderGame } from './render'
@@ -42,8 +42,11 @@ export interface ModalState {
   seed: KnowledgeWave | null
   question: MissionQuestion | null
   result: QuestionResolution | null
+  continueUnlockAtMs: number
   openedAtMs: number
   attempts: number
+  rewardType: RewardKind | null
+  rewardValue: number
 }
 
 export function renderCurrentFrame(
@@ -63,10 +66,7 @@ export function renderCurrentFrame(
 }
 
 export function speakText(text: string) {
-  if (!text) {
-    return
-  }
-  speakManagedText(text, 'gameplay')
+  void text
 }
 
 export function inRect(
@@ -105,7 +105,7 @@ export async function launchFinaleFlow(
   pushHudMessage(runtime, '全部阶段完成，馆长正在生成正式称号。', 'delighted', 4200)
   renderCurrentFrame(canvasRef.current, runtime)
 
-  const profile = await getFinaleProfile({ ...runtime.session }, 9)
+  const profile = await getFinaleProfile({ ...runtime.session }, runtime.session.answeredCount)
   const latestRuntime = runtimeRef.current
   if (!latestRuntime || latestRuntime.scene !== 'finale') {
     return
@@ -135,8 +135,11 @@ export async function openQuestionFlow(
     seed,
     question: null,
     result: null,
+    continueUnlockAtMs: 0,
     openedAtMs: performance.now(),
     attempts: 0,
+    rewardType: reason === 'stage' ? runtime.pendingRewardType : null,
+    rewardValue: reason === 'stage' ? runtime.pendingRewardValue : 0,
   })
 
   let question = runtime.questionBank.shift() ?? null
@@ -152,8 +155,6 @@ export async function openQuestionFlow(
         questionBatchRequestRef,
         runtime,
       )
-    }
-    if (!question) {
       question = runtimeRef.current?.questionBank.shift() ?? null
     }
   }
@@ -187,7 +188,7 @@ export async function openQuestionFlow(
   latestRuntime.questionLoading = false
   pushHudMessage(
     latestRuntime,
-    reason === 'revive' ? '紧急复飞题已就绪，回答后恢复飞行。' : '问题已就绪，回答后恢复有效打击。',
+    reason === 'revive' ? '紧急复飞题已就绪，回答后恢复飞行。' : '知识窗口已同步，完成判断后继续压制 Boss。',
     reason === 'revive' ? 'alert' : 'analytical',
     3800,
   )
@@ -199,7 +200,10 @@ export async function openQuestionFlow(
           loading: false,
           question,
           result: null,
+          continueUnlockAtMs: current.continueUnlockAtMs,
           attempts: current.attempts,
+          rewardType: current.rewardType,
+          rewardValue: current.rewardValue,
         }
       : current,
   )
@@ -361,6 +365,8 @@ export function buildQuestionResolution(
   selectedLabel: string,
   selectedIndex: number,
   openedAtMs: number,
+  rewardType: RewardKind | null,
+  rewardValue: number,
 ) {
   const correctIndex = question.choices.findIndex((choice) => choice.id === question.correctId)
   const correctChoice = correctIndex >= 0 ? question.choices[correctIndex] : null
@@ -379,7 +385,7 @@ export function buildQuestionResolution(
     correctLabel: correctChoice.label,
     responseTimeMs: round(performance.now() - openedAtMs),
     explanation,
-    rewardType: question.rewardType,
-    rewardValue: question.rewardValue,
+    rewardType: rewardType ?? question.rewardType,
+    rewardValue: rewardValue > 0 ? rewardValue : question.rewardValue,
   }
 }

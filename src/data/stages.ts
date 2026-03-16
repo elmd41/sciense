@@ -1,4 +1,4 @@
-export type RewardType = 'ammo' | 'shield' | 'overdrive'
+﻿export type RewardType = 'ammo' | 'shield' | 'overdrive'
 
 export interface KnowledgeChoice {
   id: string
@@ -36,7 +36,7 @@ export const bossStages: BossStage[] = [
     bossName: '齿轮哨兵',
     bossTitle: '轨道碎片母舰',
     accent: '#61f3ff',
-    maxHp: 120,
+    maxHp: 150,
     intro: '清空轨道干扰，先把基础知识变成火力。',
     waves: [
       {
@@ -91,7 +91,7 @@ export const bossStages: BossStage[] = [
     bossName: '冷焰铸炉王',
     bossTitle: '热能锻压核心',
     accent: '#ffc16b',
-    maxHp: 155,
+    maxHp: 260,
     intro: '机器锻炉正在升温，材料知识就是你的护甲。',
     waves: [
       {
@@ -146,7 +146,7 @@ export const bossStages: BossStage[] = [
     bossName: '终端泰坦',
     bossTitle: '机器巨像主脑',
     accent: '#9bfec9',
-    maxHp: 190,
+    maxHp: 420,
     intro: '终端主脑已上线，最后三轮知识补给会决定胜负。',
     waves: [
       {
@@ -197,3 +197,4 @@ export const bossStages: BossStage[] = [
     ],
   },
 ]
+

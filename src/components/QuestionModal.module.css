@@ -144,6 +144,57 @@
   line-height: 1.7;
 }
 
+.explainerCard {
+  display: grid;
+  gap: 16px;
+  padding: 18px 20px 20px;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background:
+    radial-gradient(circle at top left, rgba(97, 243, 255, 0.12), transparent 42%),
+    rgba(7, 20, 32, 0.9);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.explainerHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.explainerLabel {
+  color: #71f4ff;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.explainerTimer {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(255, 193, 107, 0.16);
+  color: #ffd08a;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.explainerTrack {
+  position: relative;
+  overflow: hidden;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.explainerFill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #61f3ff, #ffc16b);
+  border-radius: inherit;
+}
+
 .continue {
   width: fit-content;
   min-width: 240px;
@@ -155,6 +206,12 @@
   color: #062033;
   font-size: 24px;
   font-weight: 900;
+}
+
+.continue:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+  filter: saturate(0.72);
 }
 
 .continuePositive {

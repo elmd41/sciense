@@ -1,6 +1,7 @@
-import { type GameRuntime } from './runtime'
+﻿import { type GameRuntime } from './runtime'
 import {
   drawBoss,
+  drawBossHazards,
   drawBossTelegraph,
   drawBullets,
   drawHud,
@@ -14,9 +15,41 @@ import {
   drawFinale,
   drawGameOver,
   drawQuestionHold,
+  drawStageIntro,
   drawStageClear,
 } from './rendering/overlays'
 import { drawBackground, withAlpha } from './rendering/shared'
+
+function drawOverdriveOverlay(ctx: CanvasRenderingContext2D, state: GameRuntime) {
+  const pulse = (Math.sin(state.clockMs / 120) + 1) * 0.5
+  const alpha = Math.min(1, state.player.overdriveMs / 10000)
+  const glow = ctx.createRadialGradient(
+    ctx.canvas.width / 2,
+    ctx.canvas.height * 0.68,
+    120,
+    ctx.canvas.width / 2,
+    ctx.canvas.height * 0.52,
+    ctx.canvas.width * 0.7,
+  )
+  glow.addColorStop(0, `rgba(255, 243, 214, ${0.025 + alpha * 0.05})`)
+  glow.addColorStop(0.45, `rgba(255, 193, 107, ${0.02 + alpha * 0.04})`)
+  glow.addColorStop(1, 'rgba(255, 193, 107, 0)')
+  ctx.fillStyle = glow
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+
+  ctx.strokeStyle = `rgba(255,193,107,${0.08 + alpha * 0.09 + pulse * 0.03})`
+  ctx.lineWidth = 10
+  ctx.strokeRect(10, 10, ctx.canvas.width - 20, ctx.canvas.height - 20)
+
+  ctx.strokeStyle = `rgba(255,245,223,${0.035 + alpha * 0.05})`
+  ctx.lineWidth = 2
+  for (let y = 54; y < ctx.canvas.height; y += 66) {
+    ctx.beginPath()
+    ctx.moveTo(28, y + pulse * 4)
+    ctx.lineTo(ctx.canvas.width - 28, y + pulse * 4)
+    ctx.stroke()
+  }
+}
 
 export function renderGame(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
@@ -36,16 +69,22 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   ctx.translate(cameraOffset.x, cameraOffset.y)
   drawBackground(ctx, state)
   drawBossTelegraph(ctx, state)
+  drawBossHazards(ctx, state)
   drawBoss(ctx, state)
   drawBullets(ctx, state)
   drawPlayer(ctx, state)
   drawPulses(ctx, state)
-  drawHud(ctx, state)
-  drawBanner(ctx, state)
-  drawQuestionHold(ctx, state)
+  if (state.scene === 'battle' && state.stageIntroMs <= 0) {
+    drawHud(ctx, state)
+    drawBanner(ctx, state)
+  }
+  drawStageIntro(ctx, state)
+  if (state.scene === 'question') {
+    drawQuestionHold(ctx, state)
+  }
 
   if (state.scene === 'stage-clear') {
-    drawStageClear(ctx)
+    drawStageClear(ctx, state)
   }
 
   if (state.scene === 'game-over') {
@@ -57,5 +96,34 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameRuntime) {
     const alpha = Math.min(0.26, state.impactFlashMs / 900)
     ctx.fillStyle = withAlpha(state.impactFlashColor, alpha)
     ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+  }
+
+  if ((state.scene === 'battle' || state.scene === 'question') && state.player.hp <= 1) {
+    const dangerAlpha = 0.12 + (Math.sin(state.clockMs / 140) + 1) * 0.05
+    const vignette = ctx.createRadialGradient(
+      ctx.canvas.width / 2,
+      ctx.canvas.height / 2,
+      180,
+      ctx.canvas.width / 2,
+      ctx.canvas.height / 2,
+      ctx.canvas.width * 0.66,
+    )
+    vignette.addColorStop(0, 'rgba(255,143,106,0)')
+    vignette.addColorStop(1, `rgba(255,143,106,${dangerAlpha})`)
+    ctx.fillStyle = vignette
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+  }
+
+  if (state.scene === 'battle' && state.redeployMs > 0) {
+    const redeployAlpha = Math.min(0.12, state.redeployMs / 1100)
+    ctx.fillStyle = `rgba(97,243,255,${0.02 + redeployAlpha})`
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+    ctx.strokeStyle = `rgba(97,243,255,${0.06 + redeployAlpha})`
+    ctx.lineWidth = 10
+    ctx.strokeRect(10, 10, ctx.canvas.width - 20, ctx.canvas.height - 20)
+  }
+
+  if (state.scene === 'battle' && state.player.overdriveMs > 0) {
+    drawOverdriveOverlay(ctx, state)
   }
 }
