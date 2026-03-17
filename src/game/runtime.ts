@@ -453,7 +453,7 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
   state.wingmanBeams = []
   state.bossHazards = []
   state.pulses = []
-  state.stageBanner = `${stageIndex + 1} / 3  ${stage.bossName}`
+  state.stageBanner = `${stageIndex + 1} / 3 ${stage.bossName}`
   state.bannerTimerMs = 2400
   state.impactFlashMs = 0
   state.cameraShakeMs = 0

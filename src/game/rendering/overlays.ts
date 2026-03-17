@@ -76,7 +76,7 @@ export function drawStageClear(ctx: CanvasRenderingContext2D, state: GameRuntime
   ctx.fillText('准备进入下一阶段', GAME_WIDTH / 2, 424)
   ctx.fillStyle = 'rgba(232,253,255,0.84)'
   ctx.font = `700 24px ${UI_FONT}`
-  ctx.fillText(`得分 ${state.score}   机体 ${state.player.hp}/${state.player.maxHp}   连击 ${state.session.maxCombo}`, GAME_WIDTH / 2, 480)
+  ctx.fillText(`得分 ${state.score} · 机体 ${state.player.hp}/${state.player.maxHp} · 连击 ${state.session.maxCombo}`, GAME_WIDTH / 2, 480)
   ctx.fillText(
     state.stageIndex + 1 < bossStages.length
       ? `下一目标 ${bossStages[state.stageIndex + 1].bossName}`
@@ -158,7 +158,7 @@ export function drawGameOver(ctx: CanvasRenderingContext2D, state: GameRuntime) 
   ctx.fillText('任务中断', GAME_WIDTH / 2, 330)
   ctx.font = `700 30px ${UI_FONT}`
   ctx.fillText('主脑突破防线', GAME_WIDTH / 2, 394)
-  ctx.fillText(`得分 ${state.score}   连击 ${state.session.maxCombo}`, GAME_WIDTH / 2, 440)
+  ctx.fillText(`得分 ${state.score} · 连击 ${state.session.maxCombo}`, GAME_WIDTH / 2, 440)
 
   ctx.textAlign = 'left'
   drawActionButton(ctx, {
@@ -217,8 +217,8 @@ export function drawFinale(ctx: CanvasRenderingContext2D, state: GameRuntime) {
 
   ctx.font = `700 30px ${UI_FONT}`
   ctx.fillText(profile.summary, GAME_WIDTH / 2, 536, 820)
-  ctx.fillText(`总得分 ${state.score}   正确回答 ${state.session.correctCount} 题`, GAME_WIDTH / 2, 596)
-  ctx.fillText(`最高连击 ${state.session.maxCombo}   失误 ${state.session.mistakes}`, GAME_WIDTH / 2, 638)
+  ctx.fillText(`总得分 ${state.score} · 正确回答 ${state.session.correctCount} 题`, GAME_WIDTH / 2, 596)
+  ctx.fillText(`最高连击 ${state.session.maxCombo} · 失误 ${state.session.mistakes}`, GAME_WIDTH / 2, 638)
 
   ctx.textAlign = 'left'
   drawActionButton(ctx, {
