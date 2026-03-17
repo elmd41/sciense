@@ -23,6 +23,7 @@ export const MAX_DAMAGE_LEVEL = 3
 
 export const OVERDRIVE_PROJECTILE_BONUS = 2
 export const OVERDRIVE_WINGMAN_BONUS = 2
+export const WINGMAN_BEAM_DAMAGE_MULTIPLIER = 3
 
 export const BASE_MAIN_FIRE_DAMAGE = 3
 export const BASE_WINGMAN_DAMAGE = 2
@@ -82,6 +83,10 @@ export function getMainFireDamage(build: PlayerBuildState) {
 
 export function getWingmanDamage(build: PlayerBuildState) {
   return BASE_WINGMAN_DAMAGE + build.damageLevel
+}
+
+export function getWingmanBeamDamage(build: PlayerBuildState) {
+  return getMainFireDamage(build) * WINGMAN_BEAM_DAMAGE_MULTIPLIER
 }
 
 export function getWingmanSlots(build: PlayerBuildState, overdriveMs: number) {

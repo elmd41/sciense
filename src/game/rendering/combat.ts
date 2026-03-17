@@ -1,6 +1,10 @@
 ﻿import { GAME_HEIGHT, GAME_WIDTH, OVERDRIVE_DURATION_MS, STAGE_QUESTION_COUNT } from '../config'
 import { getWingmanWorldSlots } from '../playerCombat'
 import {
+  getHudHighlightProgress,
+  getInterpolatedHighlightValue,
+} from '../battleFeedback'
+import {
   getEffectiveProjectileCount,
   getEffectiveWingmanCount,
 } from '../playerBuild'
@@ -973,19 +977,25 @@ function drawWingmanCraft(
   y: number,
   temporary: boolean,
   clockMs: number,
+  entranceProgress = 1,
 ) {
   const accent = temporary ? '#ffc16b' : '#61f3ff'
   const pulse = 0.76 + (Math.sin(clockMs / 180 + x * 0.012) + 1) * 0.12
 
-  drawEngineGlow(ctx, x, y + 12, 16, 10, accent, pulse)
-  drawThrusterTrail(ctx, x, y + 10, 6, 30, accent, temporary ? 3 : 0)
+  ctx.save()
+  ctx.globalAlpha = Math.max(0.2, Math.min(1, entranceProgress))
+  ctx.translate(x, y)
+  ctx.scale(0.78 + entranceProgress * 0.22, 0.78 + entranceProgress * 0.22)
+
+  drawEngineGlow(ctx, 0, 12, 16, 10, accent, pulse)
+  drawThrusterTrail(ctx, 0, 10, 6, 30, accent, temporary ? 3 : 0)
 
   ctx.fillStyle = temporary ? '#2d2118' : '#152838'
   ctx.beginPath()
-  ctx.moveTo(x, y - 22)
-  ctx.lineTo(x + 18, y + 10)
-  ctx.lineTo(x, y + 4)
-  ctx.lineTo(x - 18, y + 10)
+  ctx.moveTo(0, -22)
+  ctx.lineTo(18, 10)
+  ctx.lineTo(0, 4)
+  ctx.lineTo(-18, 10)
   ctx.closePath()
   ctx.fill()
 
@@ -995,17 +1005,18 @@ function drawWingmanCraft(
 
   ctx.fillStyle = '#eefcff'
   ctx.beginPath()
-  ctx.ellipse(x, y - 3, 5, 8, 0, 0, Math.PI * 2)
+  ctx.ellipse(0, -3, 5, 8, 0, 0, Math.PI * 2)
   ctx.fill()
 
   ctx.strokeStyle = withAlpha(accent, 0.48)
   ctx.lineWidth = 2
   ctx.beginPath()
-  ctx.moveTo(x - 11, y + 1)
-  ctx.lineTo(x + 11, y + 1)
-  ctx.moveTo(x, y + 4)
-  ctx.lineTo(x, y + 18)
+  ctx.moveTo(-11, 1)
+  ctx.lineTo(11, 1)
+  ctx.moveTo(0, 4)
+  ctx.lineTo(0, 18)
   ctx.stroke()
+  ctx.restore()
 }
 
 function drawPlayerGhost(
@@ -1040,6 +1051,7 @@ export function drawPlayer(ctx: CanvasRenderingContext2D, state: GameRuntime) {
 
   const { x, y, r } = state.player
   const overdriveBoost = Math.min(1, state.player.overdriveMs / OVERDRIVE_DURATION_MS)
+  const overdriveGrantProgress = getHudHighlightProgress(state.feedback, 'overdrive')
   const wingmanSlots = getWingmanWorldSlots(state)
   const glow = ctx.createRadialGradient(x, y, 16, x, y, r + 42)
   glow.addColorStop(0, `rgba(97,243,255,${0.42 + overdriveBoost * 0.12})`)
@@ -1051,12 +1063,21 @@ export function drawPlayer(ctx: CanvasRenderingContext2D, state: GameRuntime) {
 
   if (state.player.overdriveMs > 0) {
     ;[-1, 1].forEach((side) => {
-      drawPlayerGhost(ctx, x + side * 18, y + 8, 0.12 + overdriveBoost * 0.06)
+      drawPlayerGhost(ctx, x + side * 18, y + 8, 0.12 + overdriveBoost * 0.06 + overdriveGrantProgress * 0.1)
     })
   }
 
   wingmanSlots.forEach((slot) => {
-    drawWingmanCraft(ctx, slot.x, slot.y, slot.temporary, state.clockMs)
+    const entranceProgress = slot.temporary
+      ? Math.max(0.32, Math.min(1, 0.32 + overdriveGrantProgress * 1.8))
+      : 1
+    const drawX = slot.temporary
+      ? x + (slot.x - x) * entranceProgress
+      : slot.x
+    const drawY = slot.temporary
+      ? y + (slot.y - y) * entranceProgress
+      : slot.y
+    drawWingmanCraft(ctx, drawX, drawY, slot.temporary, state.clockMs, entranceProgress)
   })
 
   ctx.fillStyle = 'rgba(0, 0, 0, 0.32)'
@@ -1127,6 +1148,14 @@ export function drawPlayer(ctx: CanvasRenderingContext2D, state: GameRuntime) {
     ctx.lineWidth = 3
     ctx.beginPath()
     ctx.arc(x, y, r + 12 + Math.sin(state.clockMs / 120) * 6, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+
+  if (overdriveGrantProgress > 0) {
+    ctx.strokeStyle = `rgba(255,193,107,${0.26 + overdriveGrantProgress * 0.3})`
+    ctx.lineWidth = 5
+    ctx.beginPath()
+    ctx.arc(x, y, r + 26 + overdriveGrantProgress * 18, 0, Math.PI * 2)
     ctx.stroke()
   }
 
@@ -1306,6 +1335,67 @@ export function drawPulses(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   })
 }
 
+function drawHudChip(
+  ctx: CanvasRenderingContext2D,
+  options: {
+    x: number
+    y: number
+    w: number
+    h: number
+    label: string
+    value: string
+    detail: string
+    accent: string
+    progress: number
+    fillRatio?: number
+  },
+) {
+  const { x, y, w, h, label, value, detail, accent, progress, fillRatio } = options
+  const background = ctx.createLinearGradient(x, y, x, y + h)
+  background.addColorStop(0, 'rgba(11, 24, 38, 0.96)')
+  background.addColorStop(1, 'rgba(6, 16, 27, 0.96)')
+  ctx.fillStyle = background
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, 18)
+  ctx.fill()
+
+  ctx.strokeStyle = withAlpha(accent, 0.22 + progress * 0.44)
+  ctx.lineWidth = 2
+  ctx.stroke()
+
+  if (progress > 0) {
+    const glow = ctx.createRadialGradient(x + w * 0.3, y + h * 0.3, 8, x + w * 0.3, y + h * 0.3, w * 0.92)
+    glow.addColorStop(0, withAlpha(accent, 0.1 + progress * 0.14))
+    glow.addColorStop(1, withAlpha(accent, 0))
+    ctx.fillStyle = glow
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, 18)
+    ctx.fill()
+  }
+
+  ctx.fillStyle = withAlpha(accent, 0.9)
+  ctx.font = `800 12px ${DISPLAY_FONT}`
+  ctx.fillText(label, x + 14, y + 16)
+  ctx.fillStyle = '#f5fbff'
+  ctx.font = `900 22px ${UI_FONT}`
+  ctx.fillText(value, x + 14, y + 41)
+  ctx.fillStyle = 'rgba(225,247,255,0.74)'
+  ctx.font = `700 12px ${UI_FONT}`
+  ctx.fillText(detail, x + 14, y + h - 10)
+
+  if (fillRatio !== undefined) {
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'
+    ctx.beginPath()
+    ctx.roundRect(x + 14, y + h - 22, w - 28, 6, 3)
+    ctx.fill()
+
+    ctx.fillStyle = accent
+    ctx.beginPath()
+    ctx.roundRect(x + 14, y + h - 22, (w - 28) * Math.max(0, Math.min(1, fillRatio)), 6, 3)
+    ctx.fill()
+  }
+}
+
 export function drawHud(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   if (state.scene === 'menu' || state.scene === 'finale') {
     return
@@ -1328,7 +1418,32 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: GameRuntime) {
             ? '终结窗口'
             : `下次 ${nextThresholdPercent}%`
   const bossHealthPercent = Math.round((state.boss.hp / state.boss.maxHp) * 100)
-  const overdriveText = state.player.overdriveMs > 0 ? `超载 ${Math.ceil(state.player.overdriveMs / 1000)}s` : '超载 待机'
+  const bossHighlight = getHudHighlightProgress(state.feedback, 'boss')
+  const hpHighlight = getInterpolatedHighlightValue(
+    state.feedback,
+    'hp',
+    state.player.hp,
+    state.player.maxHp,
+  )
+  const projectileHighlight = getInterpolatedHighlightValue(
+    state.feedback,
+    'projectile',
+    effectiveProjectiles,
+  )
+  const wingmanHighlight = getInterpolatedHighlightValue(
+    state.feedback,
+    'wingman',
+    effectiveWingmen,
+  )
+  const overdriveHighlight = Math.max(
+    getHudHighlightProgress(state.feedback, 'overdrive'),
+    state.player.overdriveMs > 0 ? 0.18 : 0,
+  )
+  const hpPrimary = Math.round(hpHighlight.primary)
+  const hpSecondary = Math.round(hpHighlight.secondary ?? state.player.maxHp)
+  const projectileDisplay = Math.max(1, Math.round(projectileHighlight.primary))
+  const wingmanDisplay = Math.max(0, Math.round(wingmanHighlight.primary))
+  const bossBarShake = bossHighlight > 0 ? Math.sin(state.clockMs / 32) * bossHighlight * 3.2 : 0
 
   ctx.fillStyle = 'rgba(6, 16, 28, 0.82)'
   ctx.beginPath()
@@ -1367,46 +1482,85 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: GameRuntime) {
 
   ctx.fillStyle = 'rgba(10, 22, 34, 0.92)'
   ctx.beginPath()
-  ctx.roundRect(746, 42, 396, 16, 8)
+  ctx.roundRect(746, 42 + bossBarShake, 396, 16, 8)
   ctx.fill()
-  ctx.fillStyle = '#ffba6e'
+  if (bossHighlight > 0) {
+    ctx.fillStyle = withAlpha('#ffc16b', 0.14 + bossHighlight * 0.14)
+    ctx.beginPath()
+    ctx.roundRect(736, 32 + bossBarShake, 416, 36, 16)
+    ctx.fill()
+  }
+  ctx.fillStyle = bossHighlight > 0 ? '#ffd088' : '#ffba6e'
   ctx.beginPath()
-  ctx.roundRect(746, 42, 396 * (state.boss.hp / state.boss.maxHp), 16, 8)
+  ctx.roundRect(746, 42 + bossBarShake, 396 * (state.boss.hp / state.boss.maxHp), 16, 8)
   ctx.fill()
+  if (bossHighlight > 0) {
+    ctx.strokeStyle = withAlpha('#fff7e6', 0.28 + bossHighlight * 0.2)
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.roundRect(746, 42 + bossBarShake, 396, 16, 8)
+    ctx.stroke()
+  }
   ctx.fillStyle = 'rgba(255,245,223,0.92)'
   ctx.font = `700 15px ${UI_FONT}`
   ctx.fillText(`Boss ${bossHealthPercent}%`, 746, 74)
   ctx.fillText(`连击 ${state.session.combo}`, 746, 100)
   ctx.fillText(`答题 ${Math.min(gateDisplayIndex, STAGE_QUESTION_COUNT)}/${STAGE_QUESTION_COUNT}`, 900, 100)
 
-  ctx.fillStyle = '#ffc16b'
-  ctx.font = `700 17px ${UI_FONT}`
-  ctx.fillText(`生命 ${state.player.hp}/${state.player.maxHp} · ${overdriveText}`, GAME_WIDTH - 328, 50)
-  ctx.fillStyle = 'rgba(255,193,107,0.16)'
+  ctx.fillStyle = 'rgba(6, 16, 28, 0.86)'
   ctx.beginPath()
-  ctx.roundRect(GAME_WIDTH - 328, 62, 252, 14, 7)
-  ctx.fill()
-  ctx.fillStyle = '#ffc16b'
-  ctx.beginPath()
-  ctx.roundRect(
-    GAME_WIDTH - 328,
-    62,
-    252 * (state.player.hp / Math.max(1, state.player.maxHp)),
-    14,
-    7,
-  )
+  ctx.roundRect(GAME_WIDTH - 360, 24, 326, 128, 24)
   ctx.fill()
 
-  ctx.fillStyle = '#ffc16b'
-  ctx.font = `700 17px ${UI_FONT}`
-  ctx.fillText(`主炮 x${effectiveProjectiles} · 伴飞 x${effectiveWingmen}`, GAME_WIDTH - 328, 104)
-  ctx.fillStyle = 'rgba(232,253,255,0.8)'
-  ctx.font = `700 15px ${UI_FONT}`
-  ctx.fillText(
-    `速射 ${state.player.build.fireRateLevel}/3 · 聚能 ${state.player.build.damageLevel}/3`,
-    GAME_WIDTH - 328,
-    124,
-  )
+  drawHudChip(ctx, {
+    x: GAME_WIDTH - 344,
+    y: 38,
+    w: 142,
+    h: 46,
+    label: '生命',
+    value: `${hpPrimary}/${Math.max(1, hpSecondary)}`,
+    detail: '舰体完整度',
+    accent: '#ffc16b',
+    progress: getHudHighlightProgress(state.feedback, 'hp'),
+    fillRatio: hpPrimary / Math.max(1, hpSecondary),
+  })
+  drawHudChip(ctx, {
+    x: GAME_WIDTH - 192,
+    y: 38,
+    w: 142,
+    h: 46,
+    label: '超载',
+    value: state.player.overdriveMs > 0 ? `${Math.ceil(state.player.overdriveMs / 1000)}s` : '待机',
+    detail: state.player.overdriveMs > 0 ? '火力上线' : '临时爆发',
+    accent: '#ffc16b',
+    progress: overdriveHighlight,
+    fillRatio: state.player.overdriveMs / Math.max(1, OVERDRIVE_DURATION_MS),
+  })
+  drawHudChip(ctx, {
+    x: GAME_WIDTH - 344,
+    y: 92,
+    w: 142,
+    h: 46,
+    label: '主炮',
+    value: `x${projectileDisplay}`,
+    detail: `速射 ${state.player.build.fireRateLevel}/3 · 聚能 ${state.player.build.damageLevel}/3`,
+    accent: '#61f3ff',
+    progress: getHudHighlightProgress(state.feedback, 'projectile'),
+  })
+  drawHudChip(ctx, {
+    x: GAME_WIDTH - 192,
+    y: 92,
+    w: 142,
+    h: 46,
+    label: '伴飞',
+    value: `x${wingmanDisplay}`,
+    detail: wingmanDisplay > 0 ? '锁定激光' : '未解锁',
+    accent: state.player.overdriveMs > 0 ? '#ffc16b' : '#61f3ff',
+    progress: Math.max(
+      getHudHighlightProgress(state.feedback, 'wingman'),
+      state.feedback.wingmanCharges.length > 0 ? 0.3 : 0,
+    ),
+  })
 
   const showBattleMessage =
     state.hudMessage.ttlMs > 0 &&

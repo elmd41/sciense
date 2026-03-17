@@ -90,6 +90,21 @@ export function buildTextState(state: GameRuntime, modal: ModalState | null = nu
       overdriveActive: state.player.overdriveMs > 0,
       overdriveMs: round(state.player.overdriveMs),
     },
+    feedback: {
+      rewardToast: state.feedback.rewardToast
+        ? {
+            title: state.feedback.rewardToast.title,
+            subtitle: state.feedback.rewardToast.subtitle,
+          }
+        : null,
+      wingmanChargeCount: state.feedback.wingmanCharges.length,
+      hudHighlights: state.feedback.hudHighlights.map((highlight) => highlight.key),
+      floatingLabels: state.feedback.floatingLabels.slice(0, 2).map((label) => ({
+        text: label.text,
+        x: round(label.x),
+        y: round(label.y),
+      })),
+    },
     controls: {
       move: 'drag',
     },

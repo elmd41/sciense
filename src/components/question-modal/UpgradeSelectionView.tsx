@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react'
+
 import type { UpgradeOfferCard } from '../../game/upgrades'
 import { UpgradeCardPreview } from './UpgradeCardPreview'
 import styles from '../QuestionModal.module.css'
@@ -11,6 +13,15 @@ export function UpgradeSelectionView({
   rewardOffer,
   onSelectUpgrade,
 }: UpgradeSelectionViewProps) {
+  const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null)
+  const confirmTimerRef = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (confirmTimerRef.current !== null) {
+      window.clearTimeout(confirmTimerRef.current)
+    }
+  }, [])
+
   if (rewardOffer.length === 0) {
     return (
       <div className={styles.upgradePanel}>
@@ -39,8 +50,17 @@ export function UpgradeSelectionView({
           <button
             key={card.offerId}
             type="button"
-            className={styles.upgradeCard}
-            onClick={() => onSelectUpgrade(card.offerId)}
+            className={`${styles.upgradeCard} ${selectedOfferId === card.offerId ? styles.upgradeCardSelected : ''}`}
+            onClick={() => {
+              if (selectedOfferId) {
+                return
+              }
+              setSelectedOfferId(card.offerId)
+              confirmTimerRef.current = window.setTimeout(() => {
+                onSelectUpgrade(card.offerId)
+              }, 170)
+            }}
+            disabled={selectedOfferId !== null}
           >
             <div className={styles.upgradeCardTop}>
               <span className={styles.upgradeKind}>{card.kindLabel}</span>

@@ -18,6 +18,10 @@ import {
   STAGE_QUESTION_DAMAGE_GATES,
 } from './config'
 import {
+  createCombatFeedbackState,
+  type CombatFeedbackState,
+} from './battleFeedback'
+import {
   BASE_PLAYER_HP,
   BASE_PLAYER_MAX_HP,
   createPlayerBuildState,
@@ -177,6 +181,7 @@ export interface GameRuntime {
   impactFlashColor: string
   cameraShakeMs: number
   cameraShakePower: number
+  feedback: CombatFeedbackState
   tts: GameTtsConfig
 }
 
@@ -301,6 +306,7 @@ export function createRuntime(): GameRuntime {
     impactFlashColor: '#61f3ff',
     cameraShakeMs: 0,
     cameraShakePower: 0,
+    feedback: createCombatFeedbackState(),
     tts: {
       mode: 'browser',
       enabled: false,
@@ -458,6 +464,7 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
   state.impactFlashMs = 0
   state.cameraShakeMs = 0
   state.cameraShakePower = 0
+  state.feedback = createCombatFeedbackState()
   state.player.x = GAME_WIDTH / 2
   state.player.targetX = GAME_WIDTH / 2
   state.player.y = clamp(PLAYER_Y, PLAYER_MIN_Y, PLAYER_MAX_Y)

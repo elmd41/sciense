@@ -375,3 +375,32 @@ pm run lint, and python -m compileall backend_py all pass.
     - `canvasCount: 3`
     - `hasLegacyDescriptionText: false`
     - `canvasHashes` are all different, confirming the three cards are not reusing one identical static frame
+- Follow-up reward-card copy fix:
+  - `聚能弹头` previously showed `主炮 3 · 伴飞 2`, which looked like owned ship counts instead of damage values
+  - `src/game/upgrades.ts` now labels those values explicitly as damage and shows `伴飞未解锁` when the player has not taken the wingman card yet
+- Re-verified after the `聚能弹头` copy fix:
+  - `npm run lint`
+  - `npm run build`
+- Combat-feedback polish pass focused on stronger game feel without adding new mechanics:
+  - added `src/game/battleFeedback.ts` as a dedicated runtime state module for floating labels, reward toasts, wingman charge telegraphs, HUD highlights, boss impacts, and player burst rings
+  - added `src/game/rendering/feedback.ts` so those short-lived combat effects render in their own layer instead of being hardcoded inside `render.ts` / `update.ts`
+  - wingman laser fire in `src/game/update.ts` now stages through a short charge/lock telegraph before release; the actual beam still lands as a precise hit, but now has visible anticipation and a dedicated impact label
+  - `src/game/upgrades.ts` now triggers reward toasts, floating labels, player burst rings, and targeted HUD highlights when a card is applied
+  - `src/game/rendering/combat.ts` reworked the player-status panel into four HUD chips (`生命 / 超载 / 主炮 / 伴飞`) with per-stat highlight pulses, animated HP max/current transitions, and a brighter boss-bar hit response
+  - `UpgradeSelectionView` / `QuestionModal.module.css` now give the chosen reward card a short lock-in flash before the modal exits
+  - `render_game_to_text` now exposes a compact `feedback` block (`rewardToast`, `wingmanChargeCount`, active HUD highlight keys, and recent floating labels) for automated checks
+- Re-verified after the combat-feedback polish pass:
+  - `npm run lint`
+  - `npm run build`
+  - official skill Playwright client run: `output/web-game/ui-feedback-client-20260317/shot-0.png`
+  - targeted Playwright validation artifacts: `output/web-game/ui-feedback-polish-20260317/summary.json`
+    - `wingmanChargeCount: 1`
+    - `wingmanBeamCount: 1`
+    - `wingmanFloatingLabels[0].text: "伴飞激光 9"`
+    - `maxHpToast.title: "生命上限提升"` while player HP stayed `3/10`
+    - `overdriveToast.title: "超载启动"` and overdrive HUD highlights were active
+  - visual captures:
+    - `output/web-game/ui-feedback-polish-20260317/wingman-charge.png`
+    - `output/web-game/ui-feedback-polish-20260317/wingman-impact.png`
+    - `output/web-game/ui-feedback-polish-20260317/reward-max-hp.png`
+    - `output/web-game/ui-feedback-polish-20260317/reward-overdrive.png`

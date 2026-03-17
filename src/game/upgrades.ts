@@ -1,4 +1,10 @@
 import { OVERDRIVE_DURATION_MS } from './config'
+import {
+  highlightHudStat,
+  pushFloatingLabel,
+  showRewardToast,
+  spawnPlayerBurst,
+} from './battleFeedback'
 import { triggerImpactEffect } from './feedback'
 import {
   BASE_PLAYER_MAX_HP,
@@ -9,7 +15,7 @@ import {
   MAX_WINGMAN_COUNT,
   getMainFireCooldownMs,
   getMainFireDamage,
-  getWingmanDamage,
+  getWingmanBeamDamage,
   type PlayerBuildState,
 } from './playerBuild'
 import { addPulse, clamp, pushHudMessage, type GameRuntime } from './runtime'
@@ -55,7 +61,7 @@ const UPGRADE_DEFINITIONS: Record<UpgradeCardId, UpgradeCardDefinition> = {
   wingman: {
     id: 'wingman',
     title: '激光伴飞',
-    description: '新增 1 架激光伴飞，小体型并自动前射。',
+    description: '新增 1 架激光伴飞，定时锁定并精准打出激光。',
     kindLabel: '永久',
     weight: 1,
     maxStacks: MAX_WINGMAN_COUNT,
@@ -168,7 +174,9 @@ function getCardCurrentValue(runtime: GameRuntime, cardId: UpgradeCardId) {
     case 'fire-rate':
       return `主炮冷却 ${getMainFireCooldownMs(build)}ms`
     case 'damage':
-      return `主炮 ${getMainFireDamage(build)} · 伴飞 ${getWingmanDamage(build)}`
+      return build.wingmanCount > 0
+        ? `主炮伤害 ${getMainFireDamage(build)} · 伴飞激光 ${getWingmanBeamDamage(build)}`
+        : `主炮伤害 ${getMainFireDamage(build)} · 伴飞未解锁`
   }
 }
 
@@ -241,21 +249,29 @@ export function buildUpgradeOffer(runtime: GameRuntime, sourceQuestionId: string
 
 export function applyUpgradeCard(runtime: GameRuntime, cardId: UpgradeCardId) {
   const build = runtime.player.build
+  const previousHp = runtime.player.hp
+  const previousMaxHp = runtime.player.maxHp
+  const previousProjectileCount = build.projectileCount
+  const previousWingmanCount = build.wingmanCount
+  const previousOverdriveMs = runtime.player.overdriveMs
   let bannerText = '强化完成'
   let hudText = '强化已接入机体。'
   let pulseColor = '#61f3ff'
   let pulseRadius = 64
+  let rewardSubtitle = '战斗模块已切换至新配置'
 
   switch (cardId) {
     case 'projectile-count':
       build.projectileCount = clamp(build.projectileCount + 1, 1, MAX_PROJECTILE_COUNT)
       bannerText = '弹幕扩容'
       hudText = `主炮齐射提升至 x${build.projectileCount}`
+      rewardSubtitle = `主炮齐射扩展到 x${build.projectileCount}`
       break
     case 'wingman':
       build.wingmanCount = clamp(build.wingmanCount + 1, 0, MAX_WINGMAN_COUNT)
       bannerText = '伴飞入列'
       hudText = `激光伴飞增加至 ${build.wingmanCount} 架`
+      rewardSubtitle = `伴飞编队扩展到 ${build.wingmanCount} 架`
       break
     case 'max-hp':
       runtime.player.maxHp = clamp(runtime.player.maxHp + 5, BASE_PLAYER_MAX_HP, MAX_PLAYER_HP)
@@ -263,6 +279,7 @@ export function applyUpgradeCard(runtime: GameRuntime, cardId: UpgradeCardId) {
       hudText = `生命上限提升至 ${runtime.player.maxHp}`
       pulseColor = '#ffd36c'
       pulseRadius = 72
+      rewardSubtitle = `生命上限提升至 ${runtime.player.maxHp}`
       break
     case 'full-repair':
       runtime.player.hp = runtime.player.maxHp
@@ -270,6 +287,7 @@ export function applyUpgradeCard(runtime: GameRuntime, cardId: UpgradeCardId) {
       hudText = `舰体回满至 ${runtime.player.maxHp}/${runtime.player.maxHp}`
       pulseColor = '#8af4d0'
       pulseRadius = 78
+      rewardSubtitle = '舰体装甲已完全回满'
       break
     case 'overdrive':
       runtime.player.overdriveMs = Math.max(runtime.player.overdriveMs, OVERDRIVE_DURATION_MS)
@@ -277,17 +295,20 @@ export function applyUpgradeCard(runtime: GameRuntime, cardId: UpgradeCardId) {
       hudText = `${Math.round(OVERDRIVE_DURATION_MS / 1000)} 秒超载火力上线`
       pulseColor = '#ffc16b'
       pulseRadius = 90
+      rewardSubtitle = '临时主炮与伴飞全部过载'
       break
     case 'fire-rate':
       build.fireRateLevel = clamp(build.fireRateLevel + 1, 0, MAX_FIRE_RATE_LEVEL)
       runtime.player.fireCooldownMs = Math.min(runtime.player.fireCooldownMs, getMainFireCooldownMs(build))
       bannerText = '速射核心'
       hudText = `主炮冷却降至 ${getMainFireCooldownMs(build)}ms`
+      rewardSubtitle = `主炮冷却降低到 ${getMainFireCooldownMs(build)}ms`
       break
     case 'damage':
       build.damageLevel = clamp(build.damageLevel + 1, 0, MAX_DAMAGE_LEVEL)
       bannerText = '聚能弹头'
       hudText = `主炮伤害提升至 ${getMainFireDamage(build)}`
+      rewardSubtitle = `主炮 ${getMainFireDamage(build)} · 伴飞激光 ${getWingmanBeamDamage(build)}`
       break
   }
 
@@ -296,6 +317,140 @@ export function applyUpgradeCard(runtime: GameRuntime, cardId: UpgradeCardId) {
   pushHudMessage(runtime, hudText, 'supportive', 2600)
   addPulse(runtime, runtime.player.x, runtime.player.y, pulseColor, pulseRadius)
   triggerImpactEffect(runtime, pulseColor, pulseRadius * 2.4, pulseRadius * 1.8, 6)
+  showRewardToast(runtime.feedback, {
+    title: bannerText,
+    subtitle: rewardSubtitle,
+    accent: pulseColor,
+  })
+  spawnPlayerBurst(runtime.feedback, {
+    x: runtime.player.x,
+    y: runtime.player.y,
+    accent: pulseColor,
+    radius: pulseRadius * 1.3,
+  })
+
+  switch (cardId) {
+    case 'projectile-count':
+      highlightHudStat(runtime.feedback, {
+        key: 'projectile',
+        accent: pulseColor,
+        fromValue: previousProjectileCount,
+        toValue: build.projectileCount,
+      })
+      pushFloatingLabel(runtime.feedback, {
+        x: runtime.player.x,
+        y: runtime.player.y - 84,
+        text: `主炮 x${build.projectileCount}`,
+        accent: pulseColor,
+        emphasis: 'strong',
+      })
+      break
+    case 'wingman':
+      highlightHudStat(runtime.feedback, {
+        key: 'wingman',
+        accent: pulseColor,
+        fromValue: previousWingmanCount,
+        toValue: build.wingmanCount,
+      })
+      pushFloatingLabel(runtime.feedback, {
+        x: runtime.player.x,
+        y: runtime.player.y - 84,
+        text: `伴飞 +1`,
+        accent: pulseColor,
+        emphasis: 'strong',
+      })
+      break
+    case 'max-hp':
+      highlightHudStat(runtime.feedback, {
+        key: 'hp',
+        accent: pulseColor,
+        ttlMs: 1250,
+        fromValue: previousHp,
+        toValue: runtime.player.hp,
+        fromSecondary: previousMaxHp,
+        toSecondary: runtime.player.maxHp,
+      })
+      pushFloatingLabel(runtime.feedback, {
+        x: runtime.player.x,
+        y: runtime.player.y - 84,
+        text: `生命上限提升至 ${runtime.player.maxHp}`,
+        accent: pulseColor,
+        ttlMs: 1100,
+        emphasis: 'strong',
+      })
+      break
+    case 'full-repair':
+      highlightHudStat(runtime.feedback, {
+        key: 'hp',
+        accent: pulseColor,
+        ttlMs: 1200,
+        fromValue: previousHp,
+        toValue: runtime.player.hp,
+        fromSecondary: previousMaxHp,
+        toSecondary: runtime.player.maxHp,
+      })
+      pushFloatingLabel(runtime.feedback, {
+        x: runtime.player.x,
+        y: runtime.player.y - 84,
+        text: `完全修复 ${runtime.player.hp}/${runtime.player.maxHp}`,
+        accent: pulseColor,
+        ttlMs: 1080,
+        emphasis: 'strong',
+      })
+      break
+    case 'overdrive':
+      highlightHudStat(runtime.feedback, {
+        key: 'overdrive',
+        accent: pulseColor,
+        ttlMs: 1400,
+        fromValue: Math.ceil(previousOverdriveMs / 1000),
+        toValue: Math.ceil(runtime.player.overdriveMs / 1000),
+      })
+      highlightHudStat(runtime.feedback, {
+        key: 'wingman',
+        accent: pulseColor,
+        ttlMs: 1000,
+      })
+      pushFloatingLabel(runtime.feedback, {
+        x: runtime.player.x,
+        y: runtime.player.y - 84,
+        text: '超载启动 5s',
+        accent: pulseColor,
+        ttlMs: 1120,
+        emphasis: 'strong',
+      })
+      break
+    case 'fire-rate':
+      highlightHudStat(runtime.feedback, {
+        key: 'projectile',
+        accent: pulseColor,
+      })
+      pushFloatingLabel(runtime.feedback, {
+        x: runtime.player.x,
+        y: runtime.player.y - 84,
+        text: `冷却 ${getMainFireCooldownMs(build)}ms`,
+        accent: pulseColor,
+        emphasis: 'strong',
+      })
+      break
+    case 'damage':
+      highlightHudStat(runtime.feedback, {
+        key: 'projectile',
+        accent: pulseColor,
+      })
+      highlightHudStat(runtime.feedback, {
+        key: 'wingman',
+        accent: pulseColor,
+      })
+      pushFloatingLabel(runtime.feedback, {
+        x: runtime.player.x,
+        y: runtime.player.y - 84,
+        text: `聚能 ${getMainFireDamage(build)} / ${getWingmanBeamDamage(build)}`,
+        accent: pulseColor,
+        emphasis: 'strong',
+      })
+      break
+  }
 }
 
 export function getUpgradeOfferIntro() {

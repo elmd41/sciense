@@ -2,8 +2,10 @@ import {
   getEffectiveProjectileCount,
   getMainFireCooldownMs,
   getMainFireDamage,
+  getWingmanBeamDamage,
   getWingmanSlots,
 } from './playerBuild'
+import type { ResolvedWingmanCharge } from './battleFeedback'
 import type { GameRuntime, WingmanBeam } from './runtime'
 
 const MAIN_PROJECTILE_SPEED = 660
@@ -12,7 +14,6 @@ const MAIN_PROJECTILE_RADIUS = 7
 
 const WINGMAN_BEAM_TTL_MS = 240
 export const WINGMAN_FIRE_COOLDOWN_MS = 2400
-const WINGMAN_BEAM_DAMAGE_MULTIPLIER = 3
 
 const SPREAD_BY_PROJECTILE_COUNT: Record<number, number[]> = {
   1: [0],
@@ -73,9 +74,23 @@ function createWingmanBeam(state: GameRuntime, x: number, y: number, temporary: 
     y2: state.boss.y + 18,
     ttlMs: WINGMAN_BEAM_TTL_MS,
     maxTtlMs: WINGMAN_BEAM_TTL_MS,
-    damage: getMainFireDamage(state.player.build) * WINGMAN_BEAM_DAMAGE_MULTIPLIER,
+    damage: getWingmanBeamDamage(state.player.build),
     accent: temporary ? '#ffc16b' : '#61f3ff',
     temporary,
+  }
+}
+
+function createWingmanBeamFromCharge(charge: ResolvedWingmanCharge): WingmanBeam {
+  return {
+    x1: charge.x,
+    y1: charge.y - 20,
+    x2: charge.targetX,
+    y2: charge.targetY,
+    ttlMs: WINGMAN_BEAM_TTL_MS,
+    maxTtlMs: WINGMAN_BEAM_TTL_MS,
+    damage: charge.damage,
+    accent: charge.accent,
+    temporary: charge.temporary,
   }
 }
 
@@ -91,4 +106,10 @@ export function fireWingmanBurst(state: GameRuntime): WingmanBeam[] {
 
   state.player.wingmanFireCooldownMs = WINGMAN_FIRE_COOLDOWN_MS
   return beams
+}
+
+export function releaseWingmanCharge(state: GameRuntime, charge: ResolvedWingmanCharge) {
+  const beam = createWingmanBeamFromCharge(charge)
+  state.wingmanBeams.push(beam)
+  return beam
 }

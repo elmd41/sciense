@@ -1,5 +1,15 @@
 import type { QuestionResolution } from '../types/game'
 import {
+  clearCombatFeedback,
+  highlightHudStat,
+  pushFloatingLabel,
+  spawnBossImpact,
+  spawnPlayerBurst,
+  startWingmanCharges,
+  updateCombatFeedback,
+  updateWingmanChargeTargets,
+} from './battleFeedback'
+import {
   beginBossAttack,
   getBossEnrageThreshold,
   getBossFireCooldown,
@@ -15,7 +25,13 @@ import {
   PLAYER_MIN_Y,
 } from './config'
 import { triggerImpactEffect, updateFeedbackEffects } from './feedback'
-import { firePlayerBurst, fireWingmanBurst } from './playerCombat'
+import { getWingmanBeamDamage } from './playerBuild'
+import {
+  firePlayerBurst,
+  getWingmanWorldSlots,
+  releaseWingmanCharge,
+  WINGMAN_FIRE_COOLDOWN_MS,
+} from './playerCombat'
 import {
   addPulse,
   clamp,
@@ -40,6 +56,7 @@ function beginCombatRedeploy(state: GameRuntime, durationMs = COMBAT_REDEPLOY_MS
   state.bullets = []
   state.wingmanBeams = []
   state.bossHazards = []
+  clearCombatFeedback(state.feedback)
 }
 
 function canOpenStageQuestionNow(state: GameRuntime) {
@@ -67,6 +84,7 @@ function enterQuestionPause(state: GameRuntime, commands: EngineCommand[]) {
   state.bullets = []
   state.wingmanBeams = []
   state.bossHazards = []
+  clearCombatFeedback(state.feedback)
 
   pushHudMessage(state, '知识门开启，答对后可选 1 张强化卡。', 'analytical', 4200)
   commands.push({ type: 'request-question', seed, reason: 'stage' })
@@ -78,6 +96,7 @@ function clearStage(state: GameRuntime, commands: EngineCommand[]) {
   state.wingmanBeams = []
   state.score += 140 + state.stageIndex * 40
   state.session.score = state.score
+  clearCombatFeedback(state.feedback)
   state.stageBanner = `${getActiveStage(state).bossName} 已瓦解`
   state.bannerTimerMs = 2400
   pushHudMessage(state, '战区清空，进入下一阶段。', 'delighted', 4200)
@@ -92,12 +111,43 @@ function applyBossDamage(
   x: number,
   y: number,
   commands: EngineCommand[],
+  options?: {
+    accent?: string
+    strong?: boolean
+    labelText?: string
+  },
 ) {
+  const accent = options?.accent ?? '#61f3ff'
+  const strong = options?.strong ?? false
   const questionTotal = getQuestionGateCount()
   const hasPendingQuestions = state.questionGateIndex < questionTotal
   const thresholdHp = state.questionTriggerPending ? state.questionTriggerHpFloor : getNextQuestionThresholdHp(state)
   const nextHp = state.boss.hp - damage
   const enrageThreshold = state.boss.maxHp * getBossEnrageThreshold(state)
+
+  spawnBossImpact(state.feedback, {
+    x,
+    y,
+    accent,
+    radius: strong ? 42 : 28,
+    strong,
+  })
+  highlightHudStat(state.feedback, {
+    key: 'boss',
+    accent,
+    ttlMs: strong ? 1200 : 720,
+  })
+  if (options?.labelText) {
+    pushFloatingLabel(state.feedback, {
+      x,
+      y: y - 16,
+      text: options.labelText,
+      accent,
+      ttlMs: 980,
+      rise: 46,
+      emphasis: 'strong',
+    })
+  }
 
   if (hasPendingQuestions && (state.questionTriggerPending || nextHp <= thresholdHp)) {
     const gateFloor = state.questionTriggerPending ? state.questionTriggerHpFloor : thresholdHp
@@ -107,8 +157,8 @@ function applyBossDamage(
     state.questionTriggerPending = true
     state.questionTriggerHpFloor = gateFloor
     state.questionOverflowDamage += overflowDamage
-    addPulse(state, x, y, '#61f3ff', 26 + damage * 0.8)
-    triggerImpactEffect(state, '#61f3ff', 120, 120, 5)
+    addPulse(state, x, y, accent, 26 + damage * 0.8)
+    triggerImpactEffect(state, accent, strong ? 170 : 120, strong ? 150 : 120, strong ? 7 : 5)
     if (canOpenStageQuestionNow(state)) {
       enterQuestionPause(state, commands)
     }
@@ -122,10 +172,24 @@ function applyBossDamage(
     state.stageBanner = `${getActiveStage(state).bossName} 狂暴`
     state.bannerTimerMs = 1800
     pushHudMessage(state, 'Boss 狂暴，火力升级。', 'alert', 3600)
+    pushFloatingLabel(state.feedback, {
+      x: state.boss.x,
+      y: state.boss.y - state.boss.r * 0.8,
+      text: '狂暴',
+      accent: '#ffc16b',
+      ttlMs: 1100,
+      rise: 38,
+      emphasis: 'strong',
+    })
+    highlightHudStat(state.feedback, {
+      key: 'boss',
+      accent: '#ffc16b',
+      ttlMs: 1400,
+    })
     triggerImpactEffect(state, '#ffc16b', 220, 200, 10)
   }
-  addPulse(state, x, y, '#61f3ff', 26 + damage * 0.8)
-  triggerImpactEffect(state, '#61f3ff', 110, 110, 4)
+  addPulse(state, x, y, accent, 26 + damage * 0.8)
+  triggerImpactEffect(state, accent, strong ? 150 : 110, strong ? 130 : 110, strong ? 6 : 4)
 
   if (!hasPendingQuestions && state.boss.hp <= 0) {
     clearStage(state, commands)
@@ -142,6 +206,7 @@ function failMission(state: GameRuntime, reasonText: string) {
   state.bullets = []
   state.wingmanBeams = []
   state.bossHazards = []
+  clearCombatFeedback(state.feedback)
   state.player.hitFlashMs = 320
   state.stageBanner = '任务中断'
   state.bannerTimerMs = 2200
@@ -157,6 +222,7 @@ function hurtPlayer(
     return
   }
 
+  const previousHp = state.player.hp
   state.player.hp = clamp(state.player.hp - damage, 0, state.player.maxHp)
   state.player.hitFlashMs = 260
   state.player.invulnerableMs = 900
@@ -164,6 +230,15 @@ function hurtPlayer(
   state.session.difficulty = 'focus'
   addPulse(state, state.player.x, state.player.y, '#ff8f6a', 30)
   triggerImpactEffect(state, '#ff8f6a', 220, 240, 9)
+  highlightHudStat(state.feedback, {
+    key: 'hp',
+    accent: '#ff8f6a',
+    ttlMs: 920,
+    fromValue: previousHp,
+    toValue: state.player.hp,
+    fromSecondary: state.player.maxHp,
+    toSecondary: state.player.maxHp,
+  })
 
   if (state.player.hp <= 0) {
     failMission(state, '机体坠毁，本轮任务结束。')
@@ -265,17 +340,32 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
   if (!calmWindowActive && state.player.fireCooldownMs <= 0) {
     firePlayerBurst(state)
   }
-  if (!calmWindowActive && state.player.wingmanFireCooldownMs <= 0) {
-    const wingmanBeams = fireWingmanBurst(state)
-    wingmanBeams.forEach((beam) => {
-      applyBossDamage(state, beam.damage, beam.x2, beam.y2, commands)
-    })
+  if (!calmWindowActive && state.player.wingmanFireCooldownMs <= 0 && state.feedback.wingmanCharges.length === 0) {
+    const wingmanSlots = getWingmanWorldSlots(state)
+    if (wingmanSlots.length === 0) {
+      state.player.wingmanFireCooldownMs = WINGMAN_FIRE_COOLDOWN_MS
+    } else {
+      startWingmanCharges(
+        state.feedback,
+        wingmanSlots.map((slot) => ({
+          x: slot.x,
+          y: slot.y,
+          targetX: state.boss.x,
+          targetY: state.boss.y + 18,
+          damage: getWingmanBeamDamage(state.player.build),
+          accent: slot.temporary ? '#ffc16b' : '#61f3ff',
+          temporary: slot.temporary,
+        })),
+      )
+      state.player.wingmanFireCooldownMs = WINGMAN_FIRE_COOLDOWN_MS
+    }
   }
 
   updateBossMovement(
     state,
     state.stageIntroMs > 0 ? dt * 0.45 : state.redeployMs > 0 ? dt * 0.62 : dt,
   )
+  updateWingmanChargeTargets(state.feedback, state.boss.x, state.boss.y + 18)
 
   if (!calmWindowActive && state.boss.telegraphMs > 0) {
     state.boss.telegraphMs = Math.max(0, state.boss.telegraphMs - dtMs)
@@ -376,11 +466,40 @@ export function updateGame(state: GameRuntime, dtMs: number): EngineCommand[] {
   state.hudMessage.ttlMs = Math.max(0, state.hudMessage.ttlMs - dtMs)
   updateFeedbackEffects(state, dtMs)
 
+  let commands: EngineCommand[] = []
   if (state.scene === 'battle') {
-    return updateBattle(state, dtMs)
+    commands = updateBattle(state, dtMs)
   }
 
-  return []
+  const resolvedWingmanCharges = updateCombatFeedback(state.feedback, dtMs)
+  if (state.scene === 'battle' && resolvedWingmanCharges.length > 0) {
+    resolvedWingmanCharges.forEach((charge) => {
+      const beam = releaseWingmanCharge(state, charge)
+      spawnBossImpact(state.feedback, {
+        x: beam.x2,
+        y: beam.y2,
+        accent: beam.accent,
+        radius: beam.temporary ? 48 : 42,
+        strong: true,
+        ttlMs: 360,
+      })
+      spawnPlayerBurst(state.feedback, {
+        x: beam.x1,
+        y: beam.y1 + 20,
+        accent: beam.accent,
+        radius: beam.temporary ? 96 : 84,
+        ttlMs: 340,
+      })
+      applyBossDamage(state, beam.damage, beam.x2, beam.y2, commands, {
+        accent: beam.accent,
+        strong: true,
+        labelText: `伴飞激光 ${beam.damage}`,
+      })
+      triggerImpactEffect(state, beam.accent, 190, 160, 7)
+    })
+  }
+
+  return commands
 }
 
 export function applyQuestionResolution(

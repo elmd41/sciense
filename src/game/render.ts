@@ -19,6 +19,7 @@ import {
   drawStageIntro,
   drawStageClear,
 } from './rendering/overlays'
+import { drawCombatFeedbackWorld, drawRewardToast } from './rendering/feedback'
 import { drawBackground, withAlpha } from './rendering/shared'
 
 function drawOverdriveOverlay(ctx: CanvasRenderingContext2D, state: GameRuntime) {
@@ -76,6 +77,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   drawWingmanBeams(ctx, state)
   drawPlayer(ctx, state)
   drawPulses(ctx, state)
+  drawCombatFeedbackWorld(ctx, state)
   if (state.scene === 'battle' && state.stageIntroMs <= 0) {
     drawHud(ctx, state)
     drawBanner(ctx, state)
@@ -94,6 +96,8 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   }
   ctx.restore()
 
+  drawRewardToast(ctx, state)
+
   if (state.impactFlashMs > 0) {
     const alpha = Math.min(0.26, state.impactFlashMs / 900)
     ctx.fillStyle = withAlpha(state.impactFlashColor, alpha)
@@ -101,19 +105,24 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   }
 
   if ((state.scene === 'battle' || state.scene === 'question') && state.player.hp <= 1) {
-    const dangerAlpha = 0.12 + (Math.sin(state.clockMs / 140) + 1) * 0.05
+    const pulse = 0.5 + (Math.sin(state.clockMs / 160) + 1) * 0.18
     const vignette = ctx.createRadialGradient(
       ctx.canvas.width / 2,
-      ctx.canvas.height / 2,
-      180,
+      ctx.canvas.height * 0.62,
+      220,
       ctx.canvas.width / 2,
-      ctx.canvas.height / 2,
-      ctx.canvas.width * 0.66,
+      ctx.canvas.height * 0.62,
+      ctx.canvas.width * 0.74,
     )
-    vignette.addColorStop(0, 'rgba(255,143,106,0)')
-    vignette.addColorStop(1, `rgba(255,143,106,${dangerAlpha})`)
+    vignette.addColorStop(0, 'rgba(116,16,18,0)')
+    vignette.addColorStop(0.72, `rgba(116,16,18,${0.08 + pulse * 0.04})`)
+    vignette.addColorStop(1, `rgba(162, 34, 29, ${0.24 + pulse * 0.08})`)
     ctx.fillStyle = vignette
     ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+
+    ctx.fillStyle = `rgba(255, 107, 91, ${0.08 + pulse * 0.05})`
+    ctx.fillRect(0, 0, 48, ctx.canvas.height)
+    ctx.fillRect(ctx.canvas.width - 48, 0, 48, ctx.canvas.height)
   }
 
   if (state.scene === 'battle' && state.redeployMs > 0) {
