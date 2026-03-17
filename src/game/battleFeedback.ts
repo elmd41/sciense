@@ -22,6 +22,7 @@ export interface RewardToast {
 
 export interface WingmanCharge {
   id: string
+  sourceId?: string
   x: number
   y: number
   targetX: number
@@ -103,6 +104,7 @@ interface RewardToastInput {
 }
 
 interface WingmanChargeInput {
+  sourceId?: string
   x: number
   y: number
   targetX: number
@@ -203,6 +205,7 @@ export function startWingmanCharges(state: CombatFeedbackState, inputs: WingmanC
     const ttlMs = input.ttlMs ?? DEFAULT_CHARGE_MS
     state.wingmanCharges.push({
       id: allocId(state),
+      sourceId: input.sourceId,
       x: input.x,
       y: input.y,
       targetX: input.targetX,
@@ -213,6 +216,26 @@ export function startWingmanCharges(state: CombatFeedbackState, inputs: WingmanC
       ttlMs,
       maxTtlMs: ttlMs,
     })
+  })
+}
+
+export function syncWingmanChargeAnchors(
+  state: CombatFeedbackState,
+  anchors: Array<{ sourceId: string; x: number; y: number }>,
+  targetX: number,
+  targetY: number,
+) {
+  const anchorMap = new Map(anchors.map((anchor) => [anchor.sourceId, anchor]))
+  state.wingmanCharges.forEach((charge) => {
+    if (charge.sourceId) {
+      const anchor = anchorMap.get(charge.sourceId)
+      if (anchor) {
+        charge.x = anchor.x
+        charge.y = anchor.y
+      }
+    }
+    charge.targetX = targetX
+    charge.targetY = targetY
   })
 }
 

@@ -55,8 +55,8 @@ import {
 
 const BATTLE_DRAG_THRESHOLD = 12
 
-function getExplanationHoldMs(isCorrect: boolean) {
-  return isCorrect ? 1100 : 1600
+function getExplanationHoldMs() {
+  return 5000
 }
 
 interface PointerSession {
@@ -369,7 +369,7 @@ export function CanvasGame() {
       resolution.isCorrect ? 4 : 8,
     )
     speakText(resolution.explanation)
-    const holdMs = getExplanationHoldMs(resolution.isCorrect)
+    const holdMs = getExplanationHoldMs()
     const rewardOffer =
       resolution.isCorrect && !currentModal.rewardOfferGenerated
         ? buildUpgradeOffer(runtime, currentModal.question.id)

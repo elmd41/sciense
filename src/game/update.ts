@@ -5,6 +5,7 @@ import {
   pushFloatingLabel,
   spawnBossImpact,
   spawnPlayerBurst,
+  syncWingmanChargeAnchors,
   startWingmanCharges,
   updateCombatFeedback,
   updateWingmanChargeTargets,
@@ -23,6 +24,7 @@ import {
   PLAYER_MAX_Y,
   PLAYER_MIN_X,
   PLAYER_MIN_Y,
+  STAGE_QUESTION_START_DELAY_MS,
 } from './config'
 import { triggerImpactEffect, updateFeedbackEffects } from './feedback'
 import { getWingmanBeamDamage } from './playerBuild'
@@ -60,7 +62,11 @@ function beginCombatRedeploy(state: GameRuntime, durationMs = COMBAT_REDEPLOY_MS
 }
 
 function canOpenStageQuestionNow(state: GameRuntime) {
-  return state.stageIntroMs <= 0 && state.redeployMs <= 0
+  return (
+    state.stageIntroMs <= 0 &&
+    state.redeployMs <= 0 &&
+    state.stageElapsedMs >= STAGE_QUESTION_START_DELAY_MS
+  )
 }
 
 function enterQuestionPause(state: GameRuntime, commands: EngineCommand[]) {
@@ -348,6 +354,7 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
       startWingmanCharges(
         state.feedback,
         wingmanSlots.map((slot) => ({
+          sourceId: slot.id,
           x: slot.x,
           y: slot.y,
           targetX: state.boss.x,
@@ -364,6 +371,17 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
   updateBossMovement(
     state,
     state.stageIntroMs > 0 ? dt * 0.45 : state.redeployMs > 0 ? dt * 0.62 : dt,
+  )
+  const wingmanSlots = getWingmanWorldSlots(state)
+  syncWingmanChargeAnchors(
+    state.feedback,
+    wingmanSlots.map((slot) => ({
+      sourceId: slot.id,
+      x: slot.x,
+      y: slot.y,
+    })),
+    state.boss.x,
+    state.boss.y + 18,
   )
   updateWingmanChargeTargets(state.feedback, state.boss.x, state.boss.y + 18)
 

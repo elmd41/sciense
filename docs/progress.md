@@ -404,3 +404,17 @@ pm run lint, and python -m compileall backend_py all pass.
     - `output/web-game/ui-feedback-polish-20260317/wingman-impact.png`
     - `output/web-game/ui-feedback-polish-20260317/reward-max-hp.png`
     - `output/web-game/ui-feedback-polish-20260317/reward-overdrive.png`
+- Follow-up UX fixes after hands-on review:
+  - wingman charge telegraphs in `src/game/battleFeedback.ts` now track their source wingman by slot id and re-anchor every frame, so the pre-fire line no longer stays at the original position if the player moves during charge
+  - explanation/result lock in `src/game/CanvasGame.tsx` is now a fixed 5 seconds for both correct and wrong outcomes
+  - stage-question opening now has a dedicated start delay via `STAGE_QUESTION_START_DELAY_MS = 8000` in `src/game/config.ts`, and `update.ts` will not open the first knowledge gate before that window elapses
+- Re-verified after the follow-up fixes:
+  - `npm run lint`
+  - `npm run build`
+  - targeted Playwright validation: `output/web-game/followup-fixes-20260317/summary.json`
+    - after mission start + 5 seconds: still `mode: "battle"`
+    - forced question-open state still produced `continueLockDurationMs: 5000`
+    - wingman charge anchor moved from `(714, 770)` to `(894, 710)` after the player/wingman position changed
+  - visual captures:
+    - `output/web-game/followup-fixes-20260317/wingman-follow.png`
+    - `output/web-game/followup-fixes-20260317/result-lock.png`
