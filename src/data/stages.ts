@@ -33,11 +33,11 @@ export interface BossStage {
 export const bossStages: BossStage[] = [
   {
     id: 'gear-sentinel',
-    bossName: '齿轮哨兵',
-    bossTitle: '轨道碎片母舰',
+    bossName: '猎隼',
+    bossTitle: '高速截击机',
     accent: '#61f3ff',
     maxHp: 150,
-    intro: '清空轨道干扰，先把基础知识变成火力。',
+    intro: '猎隼已经切入封锁轨道，先拆掉它的锁定火力。',
     waves: [
       {
         id: 'saturn-ring',
@@ -88,11 +88,11 @@ export const bossStages: BossStage[] = [
   },
   {
     id: 'forge-lord',
-    bossName: '冷焰铸炉王',
-    bossTitle: '热能锻压核心',
+    bossName: '重锤',
+    bossTitle: '熔炉压制舰',
     accent: '#ffc16b',
     maxHp: 260,
-    intro: '机器锻炉正在升温，材料知识就是你的护甲。',
+    intro: '重锤正在展开高热压制，抓住安全列线再反打。',
     waves: [
       {
         id: 'ceramic-heat',
@@ -143,11 +143,11 @@ export const bossStages: BossStage[] = [
   },
   {
     id: 'terminal-titan',
-    bossName: '终端泰坦',
-    bossTitle: '机器巨像主脑',
+    bossName: '中枢',
+    bossTitle: '终端控制体',
     accent: '#9bfec9',
     maxHp: 420,
-    intro: '终端主脑已上线，最后三轮知识补给会决定胜负。',
+    intro: '中枢已经接管战场网络，最后三轮知识补给会决定胜负。',
     waves: [
       {
         id: 'sensor',

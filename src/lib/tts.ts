@@ -39,12 +39,12 @@ export function stopManagedSpeech() {
 
 export function speakManagedText(text: string, contextTag = 'gameplay') {
   const safeText = text.trim()
-  if (!safeText) {
+  if (!safeText || !currentConfig.enabled) {
     return
   }
 
   const version = ++requestVersion
-  if (currentConfig.mode !== 'remote' || !currentConfig.enabled || !currentConfig.profile?.id) {
+  if (currentConfig.mode !== 'remote' || !currentConfig.profile?.id) {
     speakBrowserText(safeText)
     return
   }

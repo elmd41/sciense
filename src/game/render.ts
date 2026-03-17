@@ -7,6 +7,7 @@ import {
   drawHud,
   drawPlayer,
   drawPulses,
+  drawWingmanBeams,
 } from './rendering/combat'
 import { getCameraOffset } from './feedback'
 import { drawMenu } from './rendering/menu'
@@ -72,6 +73,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   drawBossHazards(ctx, state)
   drawBoss(ctx, state)
   drawBullets(ctx, state)
+  drawWingmanBeams(ctx, state)
   drawPlayer(ctx, state)
   drawPulses(ctx, state)
   if (state.scene === 'battle' && state.stageIntroMs <= 0) {

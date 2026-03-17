@@ -101,3 +101,277 @@ pm run lint, and python -m compileall backend_py all pass.
   - `npm run build`
   - the skill Playwright client capture in `output/web-game/hud-polish-client-2/shot-0.png`
   - the corresponding text-state snapshot in `output/web-game/hud-polish-client-2/state-0.json`
+- New direction for the kiosk gameplay pass is now implemented around six concrete experience fixes instead of incremental polish:
+  - touch movement no longer depends on the previous 150ms long-press gate; dragging now starts as soon as the pointer actually moves, while a tap is reserved for the new manual `战术脉冲`
+  - combat now exposes a real active decision: tapping the screen (or pressing `Space` in dev) fires a tactical pulse that clears nearby threats and can damage the Boss core when aligned
+  - stage question pacing was reduced from four gates to three (`96% / 78% / 52%` HP remaining), and question-bank selection now prefers the current stage tag (`phase-1/2/3`) before falling back to `global`
+  - stage-1 onboarding was softened so the first reward window arrives before the player is likely to eat a revive question; initial fire cooldowns and stage-1 telegraphs are slower before the first gate
+  - answer-result downtime is shorter and reframed as `馆长快评` instead of a punitive forced-read lock
+  - menu/HUD copy was rewritten around the real controls (`拖动移动 / 点按脉冲`), dynamic AI status, and a more explicit curator-presence layer
+- Game-side managed speech is no longer hard-disabled in bootstrap. It now respects the backend `tts.enabled` flag: if enabled, remote/browser speech can play again; if disabled, it stays silent instead of always falling back to browser narration.
+- Latest verification after the six-point gameplay pass:
+  - `npm run lint`
+  - `npm run build`
+  - Playwright menu capture: `output/web-game/review-menu-fix-20260316/shot-0.png`
+  - Playwright early gate capture: `output/web-game/review-gate-fix-20260316/state-0.json` now shows the first interrupt as `reason: "stage"` at Boss HP `317 / 330`, instead of an early revive flow
+  - Playwright pulse capture: `output/web-game/review-pulse-fix-2-20260316/state-0.json` shows `pulseCooldownMs: 3091`, confirming the new manual tactical pulse triggered successfully before the first stage question resolved
+- Result-panel UI was rebalanced after visual review feedback:
+  - status copy (`回答正确`, `强化窗口已确认`) was reduced to secondary emphasis
+  - the core knowledge takeaway (`本题核心`) is now the largest text block in the panel
+  - the explanation body was scaled up substantially and grouped into a more prominent curator-card
+  - the continue CTA and answer audit were moved into a lower-priority footer band
+- Verified the updated answer-result DOM overlay with a real full-page Playwright capture:
+  - `output/web-game/review-result-panel-20260316/result-panel.png`
+  - corresponding prompt/choice snapshot: `output/web-game/review-result-panel-20260316/question.json`
+- Result-panel layout was restructured again after a second visual review:
+  - the header is now a compact status band instead of a second oversized title block
+  - the knowledge takeaway and explanation card now form the clear reading center, with the timer chip pinned inside that card rather than competing with the title
+  - the answer audit and continue CTA were split into a cleaner footer action strip so the bottom row no longer collapses into one crowded line
+- Re-verified the relayout with fresh Playwright captures on both desktop and narrow-width viewports:
+  - desktop: `output/web-game/review-result-panel-relayout-20260316-correct/result-panel.png`
+  - narrow-width: `output/web-game/review-result-panel-relayout-20260316-mobile/result-panel.png`
+- Result-panel copy was then aggressively reduced after another UX review:
+  - correct-answer state no longer repeats system-status copy like reward lock, continue-ready, source labels, or selected-answer audit
+  - the result view now keeps only a small correctness badge, the knowledge takeaway, the explanation, and a single CTA
+  - the correct answer is only revealed on failed flows that cannot retry, instead of always occupying space
+- Re-verified the minimal copy layout with fresh Playwright captures:
+  - desktop: `output/web-game/review-result-panel-minimal-20260316/result-panel.png`
+  - narrow-width: `output/web-game/review-result-panel-minimal-mobile-20260316/result-panel.png`
+- Follow-up polish addressed three additional issues raised in review:
+  - player control was only wired for horizontal drag; runtime/input/update now support full 2D drag movement with explicit vertical bounds
+  - menu, battle HUD, stage intro, stage clear, game-over, and question-loading copy were trimmed so the active game screens stop reading like system dashboards
+  - Boss attack presentation was strengthened with charged telegraph glows, target reticles, denser warning columns, stronger beam/hazard rendering, and heavier release flashes
+- Re-verified after the movement/UI/Boss pass:
+  - official skill client: `output/web-game/post-polish-client-20260316/shot-0.png`
+  - 2D movement + UI captures: `output/web-game/ui-boss-movement-check-2-20260316/menu.png`, `battle-hud.png`, `boss-telegraph.png`, `battle-move.png`
+  - movement state confirms vertical drag now works:
+    - `output/web-game/ui-boss-movement-check-2-20260316/state-move-upper-left.json` shows player at `x: 327, y: 531`
+    - `output/web-game/ui-boss-movement-check-2-20260316/state-move-lower-right.json` shows player at `x: 1309, y: 807`
+  - live Boss-attack captures:
+    - telegraph view: `output/web-game/ui-boss-movement-check-2-20260316/boss-telegraph.png`
+    - active hazard view: `output/web-game/boss-hazard-check-3-20260316/boss-hazard.png`
+  - `npm run lint` and `npm run build` both pass after the final hazard-visibility tweak.
+- Answer-result hierarchy was adjusted again after feedback that the answer keyword was still visually overpowering the explanation:
+  - the answer keyword is now a small secondary line (`关键答案`) instead of the dominant headline
+  - the explanation paragraph was promoted to the largest text block in the result card
+  - this keeps the panel focused on understanding, not just repeating the correct option
+- Re-verified the explanation-priority result panel:
+  - official skill client: `output/web-game/explanation-priority-client-20260316/shot-0.png`
+  - focused DOM capture: `output/web-game/review-result-panel-explanation-priority-20260316/result-panel.png`
+- Boss naming was normalized to cleaner, more formal project-facing names:
+  - stage 1: `轨道拦截舰`
+  - stage 2: `熔炉重舰`
+  - stage 3: `主脑要塞`
+- Re-verified the renamed Boss labels in live captures:
+  - menu preview: `output/web-game/boss-rename-review-20260316/menu.png`
+  - battle HUD: `output/web-game/boss-rename-review-20260316/battle.png`
+- The previous rename pass above is superseded by a cleaner boss-identity pass after review rejected those names:
+  - stage 1 boss is now `猎隼` (`高速截击机`)
+  - stage 2 boss is now `重锤` (`熔炉压制舰`)
+  - stage 3 boss is now `中枢` (`终端控制体`)
+- Boss threat language and stage copy were retuned to match those identities, including:
+  - `猎隼锁定贯穿 / 猎隼交叉切轨 / 猎隼下压封线`
+  - `重锤熔流扇压 / 重锤柱列坠压 / 重锤双臂灼射`
+  - `中枢矩阵封锁 / 中枢夹击闭合 / 中枢主阵列齐射`
+- The attack pass was also tightened around more memorable signature moments instead of generic spreads:
+  - stage 1 `sentinel-scissors` now creates a true crossing X-cut with live beam hazards
+  - stage 2 `forge-fan` now vents three high-heat beam lanes instead of reading like a plain bullet fan
+  - stage 3 `titan-pincer` now snapshots the player position and closes with twin beams plus paired pressure columns
+- Menu preview text had one stale label still hard-coded as `主脑`; it now pulls the real stage-3 boss name (`中枢`) from stage data.
+- Re-verified after the final boss-name + attack pass:
+  - `npm run lint` and `npm run build` both pass
+  - official skill client menu capture: `output/web-game/boss-pass-20260316-menu-v2/shot-0.png`
+  - official skill client stage-1 flow capture: `output/web-game/boss-pass-20260316-stage1/shot-0.png`
+  - raw canvas telegraph / attack captures:
+    - stage 1: `output/web-game/boss-pass-20260316-attacks-raw/stage1-scissors-telegraph.png`, `stage1-scissors-spawn.png`
+    - stage 2: `output/web-game/boss-pass-20260316-attacks-raw/stage2-fan-telegraph.png`, `stage2-fan-attack.png`
+    - stage 3: `output/web-game/boss-pass-20260316-attacks-raw/stage3-pincer-telegraph.png`, `stage3-pincer-attack.png`
+  - state snapshots confirm the new live hazards:
+    - `output/web-game/boss-pass-20260316-attacks-raw/stage1-scissors-spawn-state.json`
+    - `output/web-game/boss-pass-20260316-attacks-raw/stage2-fan-state.json`
+    - `output/web-game/boss-pass-20260316-attacks-raw/stage3-pincer-state.json`
+- Boss visual identity pass continued after the rename/attack pass:
+  - menu title was upgraded from the old single-boss phrasing to the broader project-facing title `知识拦截战`
+  - the menu preview now rotates through all three bosses instead of always showing only the stage-3 preview
+  - active stage chips now highlight the currently previewed boss
+  - each preview shows the corresponding boss title (`高速截击机 / 熔炉压制舰 / 终端控制体`) so the stage identity reads immediately
+- Combat silhouettes were also tightened so the three enemies read more distinctly in battle:
+  - `猎隼` was sharpened into a thinner interceptor with a longer nose, swept fins, and a more obvious X-shaped lower blade cluster
+  - `重锤` was rebuilt into a heavier anvil-like hull with blockier hammer pods and a brighter furnace core
+  - `中枢` was rebuilt toward a floating control fortress with a larger command core, outer frame, and stronger vertical pylons
+- Re-verified after the boss visual pass:
+  - `npm run lint` and `npm run build` both pass
+  - official skill client menu cycle captures: `output/web-game/boss-visual-pass-20260316-menu-cycle/shot-0.png`, `shot-1.png`, `shot-2.png`
+  - official skill client live battle capture: `output/web-game/boss-visual-pass-20260316-stage1/shot-0.png`
+  - fixed menu preview captures for all three bosses:
+    - `output/web-game/boss-visual-pass-20260316-menu-static/stage1.png`
+    - `output/web-game/boss-visual-pass-20260316-menu-static/stage2.png`
+    - `output/web-game/boss-visual-pass-20260316-menu-static/stage3.png`
+  - fixed battle-frame captures for all three bosses:
+    - `output/web-game/boss-visual-pass-20260316-battle-static/stage1.png`
+    - `output/web-game/boss-visual-pass-20260316-battle-static/stage2.png`
+    - `output/web-game/boss-visual-pass-20260316-battle-static/stage3.png`
+- Fixed the stage-question sequencing bug that made the “出题逻辑” feel unstable:
+  - runtime now keeps a `questionSeedQueue` in lockstep with `questionBank`, so the seed that arms a gate is the same seed/question pair that the modal consumes
+  - `enterQuestionPause()` now prefers the queued seed head instead of picking a fresh random fallback while a curated queue already exists
+  - `openQuestionFlow()` now consumes the paired queue entry first and only falls back to `buildFallbackQuestion(seed)` when no queued question is available
+- Fixed the late-bootstrap reset bug that could reshuffle an active stage:
+  - `/api/game/bootstrap` can still replace `questionSeedPool`, but it no longer clears/re-primes the current stage bank once the scene has left `menu`
+  - menu preloading still works, but a slow bootstrap can no longer wipe the questions already staged for an in-progress fight
+- Re-verified after the question-logic fix:
+  - `npm run lint`
+  - `npm run build`
+  - official skill client stage-1 capture: `output/web-game/question-logic-client-20260316/shot-0.png` with `state-0.json` showing the first gate still opens correctly at `mode: "question"`
+  - delayed-bootstrap regression script: `output/web-game/question-logic-check-20260316/summary.json`
+    - `bootstrapPoolApplied: true`
+    - `bankResetToInjectedSeeds: false`
+    - `queueResetToInjectedSeeds: false`
+    - `modalSeedMatchesQuestion: true`
+    - `modalConsumedQueuedHead: true`
+  - full-page modal review capture: `output/web-game/question-logic-check-20260316/modal.png`
+- Question sequencing was then changed from stage-scoped draws to a mission-wide shuffled deck after product feedback:
+  - question selection no longer filters by the current stage tag; once a run starts, the whole active seed pool is shuffled into one deck and consumed in order across all three bosses
+  - stage transitions no longer clear `questionSeedDeck`, `questionSeedQueue`, or `questionBank`; they now continue from the remaining queued questions and only append more when stock runs low
+  - start/menu preload still reset the deck for a brand-new run, but moving from stage 1 to stage 2 now keeps the existing queue head intact
+- Re-verified after the mission-wide deck change:
+  - `npm run lint`
+  - `npm run build`
+  - official skill client gate capture: `output/web-game/mission-deck-client-20260316/shot-0.png` with `state-0.json`
+  - cross-stage continuity script: `output/web-game/mission-deck-cross-stage-20260316/summary.json`
+    - `consumedStayedAligned: true`
+    - `headPreservedAcrossStageAdvance: true`
+    - `queueStayedAlignedAfterAdvance: true`
+  - stage-2 continuity capture: `output/web-game/mission-deck-cross-stage-20260316/stage2.png`
+- Follow-up cleanup fully removed the remaining stage-scoped naming from the active game-side question flow:
+  - `questionIndex` was renamed to `questionGateIndex` to clarify it tracks the current stage's gate count, not the mission-wide question order
+  - `getStageQuestionCount()` was renamed to `getQuestionGateCount()` and `getRandomQuestionSeed()` to `getFallbackQuestionSeed()`
+  - the local queue-preload helper in `CanvasGame.tsx` was renamed to `syncMissionQuestionQueue()`, and `sceneFlow.ts` now exposes `refillMissionQuestionQueue()` instead of the old stage-oriented wording
+  - lingering HUD/render references in `combat.ts`, `textState.ts`, `bossPatterns.ts`, and `types/game.ts` were updated so the runtime no longer mixes “整局牌池” behavior with “按关卡出题” naming
+- Re-verified after the thorough naming cleanup:
+  - `npm run lint`
+  - `npm run build`
+  - official skill client re-run: `output/web-game/mission-deck-client-20260316/shot-0.png`, `state-0.json`
+  - cross-stage continuity re-run: `output/web-game/mission-deck-cross-stage-20260316/summary.json`, `stage2.png`
+- Admin-side question management was then flattened to match the shared mission deck:
+  - `QuestionBankItem` and the admin editor draft no longer carry `stageTag`, `rewardType`, or `rewardValue`; the question editor now only manages题面、选项、正确答案和讲解
+  - admin save/generate flows now send plain question content only, while the backend silently normalizes legacy DB columns to shared defaults for compatibility
+  - question-list badges were reduced to source/status only, and AI generation no longer exposes `关卡标签` or `奖励偏好`
+  - shared-pool copy replaced older “题库种子 / 按关卡” wording in the admin UI so the product language matches the current gameplay model
+- Re-verified after the admin shared-pool cleanup:
+  - `npm run lint`
+  - `npm run build`
+  - `python -m compileall backend_py`
+  - official skill client smoke capture: `output/web-game/admin-cleanup-client-20260317/shot-0.png`
+  - authenticated admin full-page review: `output/web-game/admin-shared-pool-20260317/admin-full.png`
+  - DOM summary: `output/web-game/admin-shared-pool-20260317/summary.json`
+    - `hasStageField: false`
+    - `hasRewardPreferenceField: false`
+    - `hasLegacyStageBadge: false`
+    - `hasLegacyRewardBadge: false`
+- Admin-side form cleanup continued after UX review of the backend console:
+  - question management no longer exposes `difficultyTag`; AI generation now only keeps `count + topicHint`, and admin-facing question objects no longer return a difficulty label
+  - the TTS editor now uses a single-select voice dropdown fed by `voicePresets`, instead of free text plus a second preset-button strip
+  - TTS `名称` and `输出格式` were removed from the visible form; saves now auto-generate an internal profile name from `voice + model + language`, while output format stays pinned to `wav`
+  - TTS list cards, toolbar status, and preview title now show the actual `voice` instead of the previous internal profile name
+- Re-verified after the form simplification pass:
+  - `npm run lint`
+  - `npm run build`
+  - `python -m compileall backend_py`
+  - official skill client smoke capture: `output/web-game/admin-form-cleanup-client-20260317/shot-0.png`
+  - authenticated admin full-page review: `output/web-game/admin-form-cleanup-20260317/admin-full.png`
+  - DOM summary: `output/web-game/admin-form-cleanup-20260317/summary.json`
+    - `hasDifficultyLabel: false`
+    - `hasTtsNameField: false`
+    - `hasOutputFormatField: false`
+    - `hasVoiceSelect: true`
+    - `voiceSelectOptions: Cherry / Chelsie / Ethan / Serena`
+- Question-editor cleanup then removed the remaining internal-only content from the admin UI:
+  - question editing no longer exposes choice ids, choice tags, question code, or priority
+  - existing questions are normalized into clean editor choices (`option-a/b/c`) with empty tags, so old values like `coherent / 火力+ / 卡壳` no longer surface
+  - correct-answer selection moved into the choice cards themselves (`正确答案 / 设为正确答案`) instead of a separate select bound to internal ids
+  - the editor copy now explicitly says buffs are assigned randomly at runtime and are not configured per question
+- Re-verified after the question-editor cleanup:
+  - `npm run lint`
+  - `npm run build`
+  - `python -m compileall backend_py`
+  - official skill client smoke capture: `output/web-game/admin-question-editor-cleanup-client-20260317/shot-0.png`
+  - authenticated admin full-page review: `output/web-game/admin-question-editor-cleanup-20260317/admin-full.png`
+  - DOM summary: `output/web-game/admin-question-editor-cleanup-20260317/summary.json`
+    - `hasChoiceIdText: false`
+    - `hasChoiceTagText: false`
+    - `hasQuestionCodeField: false`
+    - `hasPriorityField: false`
+    - `hasCorrectAnswerSelect: false`
+    - `hasRuntimeRewardCopy: true`
+- Roguelite 三选一奖励改造已落地到前端战斗循环，并按模块拆开实现：
+  - 新增 `src/game/playerBuild.ts`、`src/game/playerCombat.ts`、`src/game/upgrades.ts`、`src/game/questionModalState.ts`，把玩家构筑、伴飞/主炮发射、奖励卡池和问答弹窗状态从大文件里拆出
+  - `src/game/update.ts` 改成基于 `build.projectileCount / wingmanCount / fireRateLevel / damageLevel / pulseLevel / overdriveMs` 驱动，不再依赖旧 `weaponLevel`
+  - 复飞题链路已移除；玩家死亡现在直接进入 `game-over`
+  - 答题流程已切成 `question -> result -> upgrade-select`，答对后固定进入三选一卡，选完再回战斗
+  - 奖励池固定为 8 张卡，并实现了满血过滤 `full-repair`、上限过滤永久卡、候选不足时用临时牌补足到 3 张
+  - `5 秒超载` 数值已修正到 `OVERDRIVE_DURATION_MS = 5000`
+  - HUD、玩家机体渲染、伴飞渲染、菜单预览和 `render_game_to_text` 都已切到新构筑字段，并显示主炮数、伴飞数、层数和超载状态
+- Re-verified after the roguelite reward refactor:
+  - `npm run lint`
+  - `npm run build`
+  - node-bundled state-machine verification summary: `output/web-game/roguelite-reward-20260317/node-check/summary.json`
+    - `questionTriggerOpenedModal: true`
+    - `questionTriggerQueuedRequest: true`
+    - `fullHpOfferHasRepair: false`
+    - `fallbackOfferIds: ["overdrive", "overdrive", "overdrive"]`
+    - `maxHpUpgradeRaisedCapOnly: true`
+    - `overdriveDurationMs: 5000`
+    - `correctResolutionReturnedToBattle: true`
+    - `correctResolutionAppliedOverflow: true`
+    - `deathDirectToGameOver: true`
+- Testing note / next follow-up:
+  - official `develop-web-game` Playwright client was invoked multiple times this round, but Chromium launch never produced artifacts before the shell timeout in this environment, so this pass fell back to bundled node-level verification for the core state transitions
+  - visual/manual follow-up is still needed once the local Playwright runtime is stable, especially to inspect the new upgrade-select layout, wingman hit feedback, and HUD readability after choosing `max-hp` / `overdrive`
+- Wingman attack behavior was then adjusted after gameplay feedback:
+  - companion fire no longer spawns straight laser projectiles that behave like extra bullets
+  - each wingman now triggers a timed precision laser strike on a longer cooldown, drawing a short-lived beam directly from the companion to the boss
+  - each strike now deals `3x` current main-shot damage, so the damage scales with `聚能弹头` and matches the requested “3 发弹幕等效” feel
+  - new beam effects live in runtime state (`wingmanBeams`) and are rendered separately from normal bullets, keeping the main-fire and companion-fire behaviors cleanly split
+- Re-verified after the wingman laser behavior change:
+  - `npm run lint`
+  - `npm run build`
+  - beam verification summary: `output/web-game/roguelite-reward-20260317/wingman-beam-summary.json`
+    - `activeBeamCount: 1`
+    - `wingmanPlayerBulletCount: 0`
+    - `wingmanCooldownMs: 2400`
+    - `bossHpLoss: 9`
+- Upgrade-select cards were then upgraded from text-only descriptions to animated previews:
+  - added `src/components/question-modal/UpgradeCardPreview.tsx` + `UpgradeCardPreview.module.css`
+  - each reward card now shows a looping in-card demo instead of the old description paragraph:
+    - `弹幕扩容`: multi-shot spread
+    - `激光伴飞`: small companion + precision beam
+    - `生命上限 +5`: health-cap expansion
+    - `完全修复`: low bar refilling to full
+    - `5 秒超载`: aura + extra ships + denser volley
+    - `速射核心`: higher bullet cadence
+    - `聚能弹头`: impact burst + boss bar drop
+    - `脉冲电容`: expanding pulse rings + cooldown arc
+  - `UpgradeSelectionView` now uses the preview component and no longer renders the card description copy inside each card
+  - `QuestionModal.module.css` was adjusted so the card layout prioritizes the preview area over text
+- Re-verified after the animated reward-card pass:
+  - `npm run lint`
+  - `npm run build`
+  - real upgrade-select screenshot: `output/web-game/upgrade-preview-20260317/upgrade-select.png`
+  - upgrade-select state dump: `output/web-game/upgrade-preview-20260317/state-upgrade-select.json`
+  - DOM text verification confirmed legacy descriptions are gone while the cards still show titles and current-state values
+- Product review then rejected that first preview pass because it was a separate CSS illustration system instead of the actual combat look.
+- Upgrade-card previews were rebuilt again to reuse the real battle renderer:
+  - added `src/game/upgradePreview.ts` to host a dedicated mini-runtime + canvas preview scene instead of pushing preview logic into modal JSX
+  - `src/components/question-modal/UpgradeCardPreview.tsx` now mounts a real `<canvas>` and drives it with `requestAnimationFrame`
+  - the preview now draws the same background / boss / player / wingman / bullets / beams / pulse effects used in combat, with card-specific scenes layered on top
+  - the previous CSS-art implementation in `UpgradeCardPreview.module.css` was replaced by a thin frame-only shell around the canvas
+- Re-verified after the real-renderer preview pass:
+  - `npm run lint`
+  - `npm run build`
+  - official skill Playwright client smoke run against `http://127.0.0.1:4174`
+  - real upgrade-select capture with the new preview system: `output/web-game/upgrade-preview-game-style-20260317/upgrade-select.png`
+  - state snapshot: `output/web-game/upgrade-preview-game-style-20260317/state-upgrade-select.json`
+  - DOM/canvas summary: `output/web-game/upgrade-preview-game-style-20260317/summary.json`
+    - `canvasCount: 3`
+    - `hasLegacyDescriptionText: false`
+    - `canvasHashes` are all different, confirming the three cards are not reusing one identical static frame

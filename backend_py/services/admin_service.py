@@ -8,8 +8,13 @@ from typing import Any
 from ..data.default_question_bank import DEFAULT_QUESTION_BANK, DEFAULT_TTS_PROFILES, VOICE_PRESETS
 from ..db import get_connection, utc_now_iso
 from ..utils.request_payload import normalize_choices
-from ..utils.string_utils import clamp_id, clamp_text, normalize_reward_type, normalize_reward_value
+from ..utils.string_utils import clamp_id, clamp_text
 from .ai_client import client, create_json_completion
+
+SHARED_QUESTION_STAGE_TAG = 'global'
+SHARED_QUESTION_REWARD_TYPE = 'weapon'
+SHARED_QUESTION_REWARD_VALUE = 1
+EDITOR_CHOICE_IDS = ['option-a', 'option-b', 'option-c']
 
 
 def _question_row_to_dict(row: Any) -> dict[str, Any]:
@@ -20,12 +25,8 @@ def _question_row_to_dict(row: Any) -> dict[str, Any]:
         'prompt': row['prompt'],
         'choices': json.loads(row['choices_json']),
         'correctId': row['correct_id'],
-        'rewardType': row['reward_type'],
-        'rewardValue': row['reward_value'],
         'correctInsight': row['correct_insight'],
         'wrongExplanation': row['wrong_explanation'],
-        'stageTag': row['stage_tag'],
-        'difficultyTag': row['difficulty_tag'],
         'priority': row['priority'],
         'isActive': bool(row['is_active']),
         'source': row['source'],
@@ -73,33 +74,37 @@ def _tts_generation_to_dict(row: Any) -> dict[str, Any]:
 def _normalize_question_payload(payload: dict[str, Any]) -> dict[str, Any]:
     choices = payload.get('choices') if isinstance(payload.get('choices'), list) else []
     normalized_choices = []
+    correct_choice_index = 0
+    payload_correct_id = str(payload.get('correctId') or '').strip()
+
     for index, choice in enumerate(choices[:3]):
         choice_data = choice or {}
+        original_choice_id = str(choice_data.get('id') or '').strip()
+        if payload_correct_id and payload_correct_id == original_choice_id:
+            correct_choice_index = index
         normalized_choices.append(
             {
-                'id': str(choice_data.get('id') or f'option-{index + 1}').strip(),
+                'id': EDITOR_CHOICE_IDS[index],
                 'label': str(choice_data.get('label') or f'选项 {index + 1}').strip(),
-                'tag': str(choice_data.get('tag') or '').strip(),
+                'tag': '',
             },
         )
 
     while len(normalized_choices) < 3:
         next_index = len(normalized_choices) + 1
         normalized_choices.append(
-            {'id': f'option-{next_index}', 'label': f'选项 {next_index}', 'tag': ''}
+            {'id': EDITOR_CHOICE_IDS[next_index - 1], 'label': f'选项 {next_index}', 'tag': ''}
         )
 
-    choice_ids = [choice['id'] for choice in normalized_choices]
-    if len(set(choice_ids)) != len(choice_ids):
-        raise ValueError('选项 id 必须唯一。')
+    if payload_correct_id and payload_correct_id not in [choice['id'] for choice in normalized_choices]:
+        payload_choice_index = next(
+            (index for index, choice in enumerate(choices[:3]) if str((choice or {}).get('id') or '').strip() == payload_correct_id),
+            None,
+        )
+        if payload_choice_index is not None:
+            correct_choice_index = payload_choice_index
 
-    reward_type = str(payload.get('rewardType') or 'weapon').strip()
-    if reward_type not in {'weapon', 'shield', 'overdrive'}:
-        reward_type = 'weapon'
-
-    correct_id = str(payload.get('correctId') or normalized_choices[0]['id']).strip()
-    if correct_id not in [choice['id'] for choice in normalized_choices]:
-        correct_id = normalized_choices[0]['id']
+    correct_id = normalized_choices[min(max(correct_choice_index, 0), len(normalized_choices) - 1)]['id']
 
     return {
         'code': str(payload.get('code') or payload.get('topic') or utc_now_iso()).strip().lower().replace(' ', '-'),
@@ -107,11 +112,11 @@ def _normalize_question_payload(payload: dict[str, Any]) -> dict[str, Any]:
         'prompt': str(payload.get('prompt') or '请选择正确答案').strip(),
         'choices_json': json.dumps(normalized_choices, ensure_ascii=False),
         'correct_id': correct_id,
-        'reward_type': reward_type,
-        'reward_value': max(1, int(payload.get('rewardValue') or 1)),
+        'reward_type': SHARED_QUESTION_REWARD_TYPE,
+        'reward_value': SHARED_QUESTION_REWARD_VALUE,
         'correct_insight': str(payload.get('correctInsight') or '回答正确。').strip(),
         'wrong_explanation': str(payload.get('wrongExplanation') or '回答错误。').strip(),
-        'stage_tag': str(payload.get('stageTag') or 'global').strip(),
+        'stage_tag': SHARED_QUESTION_STAGE_TAG,
         'difficulty_tag': str(payload.get('difficultyTag') or 'core').strip(),
         'priority': int(payload.get('priority') or 0),
         'is_active': 1 if payload.get('isActive', True) else 0,
@@ -120,13 +125,15 @@ def _normalize_question_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _normalize_tts_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    voice = str(payload.get('voice') or 'Cherry').strip() or 'Cherry'
+    language_type = str(payload.get('languageType') or 'Chinese').strip() or 'Chinese'
     model = str(payload.get('model') or 'qwen3-tts-flash').strip()
     return {
-        'name': str(payload.get('name') or '新建音色').strip(),
+        'name': str(payload.get('name') or f'{voice}-{model}-{language_type}').strip(),
         'provider': str(payload.get('provider') or 'dashscope').strip(),
         'model': model,
-        'voice': str(payload.get('voice') or 'Cherry').strip(),
-        'language_type': str(payload.get('languageType') or 'Chinese').strip(),
+        'voice': voice,
+        'language_type': language_type,
         'instructions': str(payload.get('instructions') or '').strip(),
         'prompt_optimize': 1 if payload.get('promptOptimize') else 0,
         'output_format': str(payload.get('outputFormat') or 'wav').strip(),
@@ -147,13 +154,12 @@ def _build_question_key(topic: str, prompt: str, choices: list[dict[str, Any]], 
     return f'{_build_prompt_key(topic, prompt)}|{labels}|{_normalize_duplicate_key(correct_id)}'
 
 
-def _build_unique_code(stage_tag: str, topic: str, prompt: str, existing_codes: set[str]) -> str:
-    stage_prefix = clamp_id(stage_tag or 'global')[:6] or 'global'
+def _build_unique_code(topic: str, prompt: str, existing_codes: set[str]) -> str:
     topic_prefix = clamp_id(topic or 'science')[:10] or 'science'
-    base = clamp_id(f'{stage_prefix}-{topic_prefix}')[:17] or 'science'
+    base = clamp_id(topic_prefix)[:17] or 'science'
 
     for index in range(16):
-        suffix_seed = f'{stage_tag}|{topic}|{prompt}|{index}'
+        suffix_seed = f'{topic}|{prompt}|{index}'
         suffix = hashlib.sha1(suffix_seed.encode('utf-8')).hexdigest()[:6]
         code = clamp_id(f'{base}-{suffix}')[:24]
         if code and code not in existing_codes:
@@ -187,34 +193,20 @@ def _build_existing_question_indexes(
 def _normalize_generated_question(
     payload: dict[str, Any],
     *,
-    stage_tag: str,
-    difficulty_tag: str,
-    reward_type: str,
     existing_codes: set[str],
 ) -> dict[str, Any]:
     raw_choices = normalize_choices(payload.get('choices'), [])
-    normalized_reward_type = (
-        reward_type
-        if reward_type in {'weapon', 'shield', 'overdrive'}
-        else normalize_reward_type(payload.get('rewardType'))
-    )
-    normalized_reward_value = normalize_reward_value(
-        payload.get('rewardValue'),
-        1 if normalized_reward_type != 'overdrive' else 4200,
-    )
     topic = clamp_text(str(payload.get('topic') or '科学知识').strip() or '科学知识', 20)
     prompt = clamp_text(str(payload.get('prompt') or '请选择正确答案').strip() or '请选择正确答案', 44)
     correct_id_candidate = str(payload.get('correctId') or raw_choices[0]['id']).strip()
     correct_id = correct_id_candidate if any(choice['id'] == correct_id_candidate for choice in raw_choices) else raw_choices[0]['id']
 
     normalized = {
-        'code': _build_unique_code(stage_tag, topic, prompt, existing_codes),
+        'code': _build_unique_code(topic, prompt, existing_codes),
         'topic': topic,
         'prompt': prompt,
         'choices': raw_choices,
         'correctId': correct_id,
-        'rewardType': normalized_reward_type,
-        'rewardValue': normalized_reward_value,
         'correctInsight': clamp_text(
             str(payload.get('correctInsight') or '回答正确。').strip() or '回答正确。',
             140,
@@ -223,8 +215,6 @@ def _normalize_generated_question(
             str(payload.get('wrongExplanation') or '回答错误。').strip() or '回答错误。',
             140,
         ),
-        'stageTag': stage_tag,
-        'difficultyTag': difficulty_tag,
         'priority': int(payload.get('priority') or 0),
         'isActive': True,
         'source': 'ai-generated',
@@ -252,11 +242,11 @@ def seed_default_content() -> None:
                         question['prompt'],
                         json.dumps(question['choices'], ensure_ascii=False),
                         question['correct_id'],
-                        question['reward_type'],
-                        question['reward_value'],
+                        SHARED_QUESTION_REWARD_TYPE,
+                        SHARED_QUESTION_REWARD_VALUE,
                         question['correct_insight'],
                         question['wrong_explanation'],
-                        question['stage_tag'],
+                        SHARED_QUESTION_STAGE_TAG,
                         'core',
                         question['priority'],
                         1,
@@ -322,11 +312,11 @@ def import_default_questions() -> dict[str, Any]:
                     question['prompt'],
                     json.dumps(question['choices'], ensure_ascii=False),
                     question['correct_id'],
-                    question['reward_type'],
-                    question['reward_value'],
+                    SHARED_QUESTION_REWARD_TYPE,
+                    SHARED_QUESTION_REWARD_VALUE,
                     question['correct_insight'],
                     question['wrong_explanation'],
-                    question['stage_tag'],
+                    SHARED_QUESTION_STAGE_TAG,
                     'core',
                     question['priority'],
                     1,
@@ -349,10 +339,6 @@ async def generate_questions(payload: dict[str, Any]) -> dict[str, Any]:
     except (TypeError, ValueError) as error:
         raise ValueError('生成数量必须是 1 到 8 之间的整数。') from error
 
-    stage_tag = str(payload.get('stageTag') or 'global').strip() or 'global'
-    difficulty_tag = str(payload.get('difficultyTag') or 'core').strip() or 'core'
-    requested_reward_type = str(payload.get('rewardType') or 'mixed').strip()
-    reward_type = requested_reward_type if requested_reward_type in {'weapon', 'shield', 'overdrive', 'mixed'} else 'mixed'
     topic_hint = clamp_text(str(payload.get('topicHint') or '').strip(), 180)
 
     existing_questions = list_questions()
@@ -360,16 +346,10 @@ async def generate_questions(payload: dict[str, Any]) -> dict[str, Any]:
     inserted_questions: list[dict[str, Any]] = []
     skipped_duplicates = 0
 
-    stage_specific_examples = [
+    existing_examples = [
         f"{question['topic']}｜{question['prompt']}"
         for question in existing_questions
-        if question['stageTag'] == stage_tag
-    ][:18]
-    global_examples = [
-        f"{question['topic']}｜{question['prompt']}"
-        for question in existing_questions
-        if question['stageTag'] != stage_tag
-    ][:12]
+    ][:24]
 
     max_rounds = 4
     for round_index in range(max_rounds):
@@ -387,7 +367,7 @@ async def generate_questions(payload: dict[str, Any]) -> dict[str, Any]:
                         '你是科技馆触屏展项里的 AI 出题助手。'
                         '请一次生成多道三选一科学题，供管理端直接入库。'
                         '只输出 JSON，不要 Markdown。根对象只有 questions 数组。'
-                        '每题字段固定为 topic, prompt, choices, correctId, rewardType, rewardValue, correctInsight, wrongExplanation。'
+                        '每题字段固定为 topic, prompt, choices, correctId, correctInsight, wrongExplanation。'
                         'choices 必须是长度为 3 的数组，每项字段固定为 id, label, tag。'
                         'topic 6 到 12 个简体中文字符；prompt 14 到 28 个简体中文字符。'
                         'correctInsight 和 wrongExplanation 各 32 到 88 个简体中文字符。'
@@ -399,17 +379,13 @@ async def generate_questions(payload: dict[str, Any]) -> dict[str, Any]:
                     'content': json.dumps(
                         {
                             'count': remaining,
-                            'stageTag': stage_tag,
-                            'difficultyTag': difficulty_tag,
-                            'rewardType': reward_type,
                             'topicHint': topic_hint,
                             'mustAvoid': {
-                                'sameStageQuestions': stage_specific_examples,
-                                'otherQuestions': global_examples,
+                                'existingQuestions': existing_examples,
                             },
                             'notes': [
-                                '如果 rewardType 是 mixed，可在 weapon/shield/overdrive 之间自行搭配。',
-                                '如果 rewardType 不是 mixed，所有题都必须使用该奖励类型。',
+                                '所有题都会进入共享题池，不要给题目绑定关卡归属。',
+                                '奖励由游戏运行时随机分配，不要把奖励设计写进题目内容里。',
                                 '不要复用已有题面的同义改写，尽量换主题或换切入角度。',
                             ],
                         },
@@ -426,9 +402,6 @@ async def generate_questions(payload: dict[str, Any]) -> dict[str, Any]:
 
             normalized_payload = _normalize_generated_question(
                 raw_question,
-                stage_tag=stage_tag,
-                difficulty_tag=difficulty_tag,
-                reward_type=reward_type,
                 existing_codes=existing_codes,
             )
             prompt_key = _build_prompt_key(normalized_payload['topic'], normalized_payload['prompt'])
@@ -488,19 +461,18 @@ def get_active_question_seeds() -> list[dict[str, Any]]:
     seeds = []
     for row in rows:
         question = _question_row_to_dict(row)
-        reward = 'ammo' if question['rewardType'] == 'weapon' else question['rewardType']
         seeds.append(
             {
                 'id': question['code'],
                 'topic': question['topic'],
                 'prompt': question['prompt'],
                 'correctId': question['correctId'],
-                'reward': reward,
-                'rewardValue': question['rewardValue'],
+                'reward': 'ammo',
+                'rewardValue': SHARED_QUESTION_REWARD_VALUE,
                 'supplement': question['correctInsight'],
                 'explanation': question['wrongExplanation'],
                 'choices': question['choices'],
-                'stageTag': question['stageTag'],
+                'stageTag': SHARED_QUESTION_STAGE_TAG,
                 'priority': question['priority'],
             },
         )

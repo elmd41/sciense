@@ -5,18 +5,24 @@ import type {
   GameTtsConfig,
   MissionQuestion,
   QuestionFlowReason,
-  RewardKind,
   SessionState,
 } from '../types/game'
 import {
   BOSS_HP_MULTIPLIER,
   GAME_WIDTH,
-  OVERDRIVE_DURATION_MS,
+  PLAYER_MAX_Y,
+  PLAYER_MIN_Y,
   PLAYER_Y,
   STAGE_INTRO_MS,
   STAGE_QUESTION_COUNT,
   STAGE_QUESTION_DAMAGE_GATES,
 } from './config'
+import {
+  BASE_PLAYER_HP,
+  BASE_PLAYER_MAX_HP,
+  createPlayerBuildState,
+  type PlayerBuildState,
+} from './playerBuild'
 
 export type Scene = 'menu' | 'battle' | 'question' | 'stage-clear' | 'game-over' | 'finale'
 export type SignalMode = 'live' | 'fallback'
@@ -53,12 +59,14 @@ export interface PlayerState {
   x: number
   targetX: number
   y: number
+  targetY: number
   r: number
   hp: number
   maxHp: number
-  weaponLevel: number
+  build: PlayerBuildState
   overdriveMs: number
   fireCooldownMs: number
+  wingmanFireCooldownMs: number
   hitFlashMs: number
   invulnerableMs: number
   facing: -1 | 1
@@ -91,7 +99,21 @@ export interface Bullet {
   damage: number
   owner: 'player' | 'boss'
   ttlMs: number
-  shape?: 'pulse' | 'saw' | 'ember' | 'grid' | 'slug'
+  shape?: 'pulse' | 'laser' | 'saw' | 'ember' | 'grid' | 'slug'
+  source?: 'player' | 'wingman'
+  accent?: string
+}
+
+export interface WingmanBeam {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  ttlMs: number
+  maxTtlMs: number
+  damage: number
+  accent: string
+  temporary: boolean
 }
 
 export interface BossHazard {
@@ -123,15 +145,13 @@ export interface GameRuntime {
   stageIntroMs: number
   stageIndex: number
   score: number
-  questionIndex: number
+  questionGateIndex: number
   questionTriggerPending: boolean
   questionTriggerHpFloor: number
   questionOverflowDamage: number
-  pendingRewardType: RewardKind | null
-  pendingRewardValue: number
-  weaponRewardsGrantedThisStage: number
   questionSeedPool: KnowledgeWave[]
   questionSeedDeck: KnowledgeWave[]
+  questionSeedQueue: KnowledgeWave[]
   questionBank: MissionQuestion[]
   questionBootLoading: boolean
   questionBackgroundLoading: boolean
@@ -142,6 +162,7 @@ export interface GameRuntime {
   player: PlayerState
   boss: BossState
   bullets: Bullet[]
+  wingmanBeams: WingmanBeam[]
   bossHazards: BossHazard[]
   stars: Star[]
   pulses: Pulse[]
@@ -189,12 +210,14 @@ export function createPlayer(): PlayerState {
     x: GAME_WIDTH / 2,
     targetX: GAME_WIDTH / 2,
     y: PLAYER_Y,
+    targetY: PLAYER_Y,
     r: 36,
-    hp: 3,
-    maxHp: 5,
-    weaponLevel: 1,
+    hp: BASE_PLAYER_HP,
+    maxHp: BASE_PLAYER_MAX_HP,
+    build: createPlayerBuildState(),
     overdriveMs: 0,
     fireCooldownMs: 132,
+    wingmanFireCooldownMs: 180,
     hitFlashMs: 0,
     invulnerableMs: 0,
     facing: 1,
@@ -242,15 +265,13 @@ export function createRuntime(): GameRuntime {
     stageIntroMs: 0,
     stageIndex: 0,
     score: 0,
-    questionIndex: 0,
+    questionGateIndex: 0,
     questionTriggerPending: false,
     questionTriggerHpFloor: 0,
     questionOverflowDamage: 0,
-    pendingRewardType: null,
-    pendingRewardValue: 0,
-    weaponRewardsGrantedThisStage: 0,
     questionSeedPool: getQuestionSeedPool(),
     questionSeedDeck: [],
+    questionSeedQueue: [],
     questionBank: [],
     questionBootLoading: false,
     questionBackgroundLoading: false,
@@ -261,6 +282,7 @@ export function createRuntime(): GameRuntime {
     player: createPlayer(),
     boss: createBoss(bossStages[0]),
     bullets: [],
+    wingmanBeams: [],
     bossHazards: [],
     stars: createStars(),
     pulses: [],
@@ -292,7 +314,16 @@ export function getActiveStage(state: GameRuntime): BossStage {
 }
 
 export function getQuestionSeedPool(): KnowledgeWave[] {
-  return bossStages.flatMap((stage) => stage.waves)
+  return bossStages.flatMap((stage, stageIndex) =>
+    stage.waves.map((wave) => ({
+      ...wave,
+      stageTag: wave.stageTag ?? `phase-${stageIndex + 1}`,
+    })),
+  )
+}
+
+export function getMissionQuestionSeedPool(state: GameRuntime) {
+  return state.questionSeedPool.length > 0 ? state.questionSeedPool : getQuestionSeedPool()
 }
 
 export function isQuestionBankBusy(state: GameRuntime) {
@@ -303,12 +334,12 @@ export function isQuestionBankBlocking(state: GameRuntime) {
   return state.questionBootLoading && state.questionBank.length === 0
 }
 
-export function getStageQuestionCount() {
+export function getQuestionGateCount() {
   return STAGE_QUESTION_COUNT
 }
 
 export function getNextQuestionThresholdHp(state: GameRuntime): number {
-  const nextDamageGate = STAGE_QUESTION_DAMAGE_GATES[state.questionIndex]
+  const nextDamageGate = STAGE_QUESTION_DAMAGE_GATES[state.questionGateIndex]
   if (nextDamageGate === undefined) {
     return 0
   }
@@ -317,7 +348,7 @@ export function getNextQuestionThresholdHp(state: GameRuntime): number {
 }
 
 export function getNextQuestionThresholdPercent(state: GameRuntime): number | null {
-  const nextDamageGate = STAGE_QUESTION_DAMAGE_GATES[state.questionIndex]
+  const nextDamageGate = STAGE_QUESTION_DAMAGE_GATES[state.questionGateIndex]
   if (nextDamageGate === undefined) {
     return null
   }
@@ -325,8 +356,8 @@ export function getNextQuestionThresholdPercent(state: GameRuntime): number | nu
   return Math.round((1 - nextDamageGate) * 100)
 }
 
-export function getRandomQuestionSeed(state: GameRuntime): KnowledgeWave | null {
-  const pool = state.questionSeedPool.length > 0 ? state.questionSeedPool : getQuestionSeedPool()
+export function getFallbackQuestionSeed(state: GameRuntime): KnowledgeWave | null {
+  const pool = getMissionQuestionSeedPool(state)
   if (pool.length === 0) {
     return null
   }
@@ -335,7 +366,7 @@ export function getRandomQuestionSeed(state: GameRuntime): KnowledgeWave | null 
 }
 
 export function buildQuestionBatchSeeds(state: GameRuntime, count = 5): KnowledgeWave[] {
-  const pool = state.questionSeedPool.length > 0 ? state.questionSeedPool : getQuestionSeedPool()
+  const pool = getMissionQuestionSeedPool(state)
   if (pool.length === 0) {
     return []
   }
@@ -370,6 +401,14 @@ export function pushHudMessage(
   state.session.aiMood = mood
 }
 
+export function getAiStatusLabel(state: GameRuntime) {
+  if (state.aiMode === 'live') {
+    return '馆长在线'
+  }
+
+  return '离线演示'
+}
+
 export function addPulse(
   state: GameRuntime,
   x: number,
@@ -393,15 +432,14 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
   state.stageIndex = stageIndex
   state.stageElapsedMs = 0
   state.stageIntroMs = STAGE_INTRO_MS
-  state.questionIndex = 0
+  state.questionGateIndex = 0
   state.questionTriggerPending = false
-  state.questionTriggerHpFloor = getNextQuestionThresholdHp({ ...state, boss: createBoss(stage), questionIndex: 0 })
+  state.questionTriggerHpFloor = getNextQuestionThresholdHp({
+    ...state,
+    boss: createBoss(stage),
+    questionGateIndex: 0,
+  })
   state.questionOverflowDamage = 0
-  state.pendingRewardType = null
-  state.pendingRewardValue = 0
-  state.weaponRewardsGrantedThisStage = 0
-  state.questionSeedDeck = []
-  state.questionBank = []
   state.questionPaused = false
   state.questionLoading = false
   state.questionBootLoading = false
@@ -412,6 +450,7 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
   state.boss = createBoss(stage)
   state.questionTriggerHpFloor = getNextQuestionThresholdHp(state)
   state.bullets = []
+  state.wingmanBeams = []
   state.bossHazards = []
   state.pulses = []
   state.stageBanner = `${stageIndex + 1} / 3  ${stage.bossName}`
@@ -421,17 +460,23 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
   state.cameraShakePower = 0
   state.player.x = GAME_WIDTH / 2
   state.player.targetX = GAME_WIDTH / 2
-  state.player.y = PLAYER_Y
+  state.player.y = clamp(PLAYER_Y, PLAYER_MIN_Y, PLAYER_MAX_Y)
+  state.player.targetY = state.player.y
   state.player.facing = 1
   state.player.fireCooldownMs = 90
+  state.player.wingmanFireCooldownMs = 180
   state.player.hitFlashMs = 0
   state.player.invulnerableMs = 800
 
   if (freshMission) {
     state.score = 0
-    state.player.hp = 3
-    state.player.weaponLevel = 1
+    state.player.hp = BASE_PLAYER_HP
+    state.player.maxHp = BASE_PLAYER_MAX_HP
+    state.player.build = createPlayerBuildState()
     state.player.overdriveMs = 0
+    state.questionSeedDeck = []
+    state.questionSeedQueue = []
+    state.questionBank = []
     state.session = createSession()
     state.finaleProfile = null
   } else {
@@ -442,6 +487,12 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
   }
 
   state.session.currentStage = stageIndex + 1
+  state.boss.fireCooldownMs =
+    stageIndex === 0
+      ? 2200
+      : stageIndex === 1
+        ? 1500
+        : 1100
   pushHudMessage(state, stage.intro, 'watchful', 4200)
 }
 
@@ -458,8 +509,4 @@ function shuffleKnowledgeWaves(waves: KnowledgeWave[]) {
     shuffled[swapIndex] = current
   }
   return shuffled
-}
-
-export function getPlannedOverdriveValue() {
-  return OVERDRIVE_DURATION_MS
 }

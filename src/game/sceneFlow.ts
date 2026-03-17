@@ -3,16 +3,17 @@
 import { buildFallbackQuestion } from '../data/fallbacks'
 import type { KnowledgeWave } from '../data/stages'
 import { getFinaleProfile } from '../lib/ai'
+import { speakManagedText } from '../lib/tts'
 import type {
   MissionQuestion,
   QuestionFlowReason,
-  QuestionResolution,
-  RewardKind,
 } from '../types/game'
 import { GAME_HEIGHT, GAME_WIDTH } from './config'
+import { createLoadingModalState, type ModalState } from './questionModalState'
 import { renderGame } from './render'
 import {
   buildQuestionBatchSeeds,
+  getQuestionGateCount,
   isQuestionBankBusy,
   pushHudMessage,
   round,
@@ -36,19 +37,6 @@ function buildConfiguredQuestion(seed: KnowledgeWave): MissionQuestion {
   }
 }
 
-export interface ModalState {
-  reason: QuestionFlowReason
-  loading: boolean
-  seed: KnowledgeWave | null
-  question: MissionQuestion | null
-  result: QuestionResolution | null
-  continueUnlockAtMs: number
-  openedAtMs: number
-  attempts: number
-  rewardType: RewardKind | null
-  rewardValue: number
-}
-
 export function renderCurrentFrame(
   canvas: HTMLCanvasElement | null,
   runtime: GameRuntime | null,
@@ -65,8 +53,22 @@ export function renderCurrentFrame(
   renderGame(ctx, runtime)
 }
 
-export function speakText(text: string) {
-  void text
+export function speakText(text: string, contextTag = 'gameplay') {
+  speakManagedText(text, contextTag)
+}
+
+function takeQuestionFromBank(runtime: GameRuntime) {
+  const hasQueuedQuestion = runtime.questionBank.length > 0
+  const hasQueuedSeed = runtime.questionSeedQueue.length > 0
+
+  if (!hasQueuedQuestion && !hasQueuedSeed) {
+    return null
+  }
+
+  return {
+    question: runtime.questionBank.shift() ?? null,
+    seed: runtime.questionSeedQueue.shift() ?? null,
+  }
 }
 
 export function inRect(
@@ -114,7 +116,7 @@ export async function launchFinaleFlow(
   latestRuntime.finaleProfile = profile
   latestRuntime.session.earnedTitle = profile.title
   renderCurrentFrame(canvasRef.current, latestRuntime)
-  speakText(profile.summary)
+  speakText(profile.summary, 'finale')
 }
 
 export async function openQuestionFlow(
@@ -129,39 +131,30 @@ export async function openQuestionFlow(
 ) {
   const requestId = ++questionRequestRef.current
 
-  setModal({
-    reason,
-    loading: true,
-    seed,
-    question: null,
-    result: null,
-    continueUnlockAtMs: 0,
-    openedAtMs: performance.now(),
-    attempts: 0,
-    rewardType: reason === 'stage' ? runtime.pendingRewardType : null,
-    rewardValue: reason === 'stage' ? runtime.pendingRewardValue : 0,
-  })
+  setModal(createLoadingModalState(reason, seed))
 
-  let question = runtime.questionBank.shift() ?? null
-  if (!question) {
+  let queuedEntry = takeQuestionFromBank(runtime)
+  if (!queuedEntry) {
     if (isQuestionBankBusy(runtime)) {
-      question = await waitForQuestionFromBank(runtimeRef, 12000)
+      await waitForQuestionFromBank(runtimeRef, 12000)
+      const waitedRuntime = runtimeRef.current
+      queuedEntry = waitedRuntime ? takeQuestionFromBank(waitedRuntime) : null
     }
 
-    if (!question) {
-      await refillQuestionCycle(
+    if (!queuedEntry) {
+      await refillMissionQuestionQueue(
         runtimeRef,
         canvasRef,
         questionBatchRequestRef,
         runtime,
       )
-      question = runtimeRef.current?.questionBank.shift() ?? null
+      const refilledRuntime = runtimeRef.current
+      queuedEntry = refilledRuntime ? takeQuestionFromBank(refilledRuntime) : null
     }
   }
 
-  if (!question) {
-    question = buildFallbackQuestion(seed)
-  }
+  const resolvedSeed = queuedEntry?.seed ?? seed
+  const question = queuedEntry?.question ?? buildFallbackQuestion(resolvedSeed)
 
   if (questionRequestRef.current !== requestId) {
     return
@@ -173,11 +166,11 @@ export async function openQuestionFlow(
   }
 
   if (
-    latestRuntime.questionBank.length <= 5 &&
+    latestRuntime.questionBank.length <= 2 &&
     !latestRuntime.questionBackgroundLoading &&
     !latestRuntime.questionBootLoading
   ) {
-    void refillQuestionCycle(
+    void refillMissionQuestionQueue(
       runtimeRef,
       canvasRef,
       questionBatchRequestRef,
@@ -188,8 +181,8 @@ export async function openQuestionFlow(
   latestRuntime.questionLoading = false
   pushHudMessage(
     latestRuntime,
-    reason === 'revive' ? '紧急复飞题已就绪，回答后恢复飞行。' : '知识窗口已同步，完成判断后继续压制 Boss。',
-    reason === 'revive' ? 'alert' : 'analytical',
+    '知识门已开启。',
+    'analytical',
     3800,
   )
   setModal((current) =>
@@ -198,12 +191,12 @@ export async function openQuestionFlow(
           ...current,
           reason,
           loading: false,
+          seed: resolvedSeed,
           question,
           result: null,
           continueUnlockAtMs: current.continueUnlockAtMs,
+          continueLockDurationMs: current.continueLockDurationMs,
           attempts: current.attempts,
-          rewardType: current.rewardType,
-          rewardValue: current.rewardValue,
         }
       : current,
   )
@@ -222,8 +215,8 @@ async function waitForQuestionFromBank(
       return null
     }
 
-    if (runtime.questionBank.length > 0) {
-      return runtime.questionBank.shift() ?? null
+    if (runtime.questionBank.length > 0 || runtime.questionSeedQueue.length > 0) {
+      return runtime
     }
 
     if (!isQuestionBankBusy(runtime)) {
@@ -241,7 +234,7 @@ export async function primeQuestionBank(
   canvasRef: MutableRefObject<HTMLCanvasElement | null>,
   questionBatchRequestRef: MutableRefObject<number>,
   runtime: GameRuntime,
-  count = 5,
+  count = 3,
   append = false,
   announce = true,
   mode: QuestionBatchMode = 'boot',
@@ -276,6 +269,9 @@ export async function primeQuestionBank(
       return
     }
 
+    latestRuntime.questionSeedQueue = append
+      ? [...latestRuntime.questionSeedQueue, ...seeds]
+      : seeds.slice()
     latestRuntime.questionBank = append
       ? [...latestRuntime.questionBank, ...questions]
       : questions
@@ -306,7 +302,7 @@ export async function warmQuestionBank(
   runtimeRef: MutableRefObject<GameRuntime | null>,
   canvasRef: MutableRefObject<HTMLCanvasElement | null>,
   questionBatchRequestRef: MutableRefObject<number>,
-  batches = 2,
+  batches = 1,
 ) {
   for (let index = 0; index < batches; index += 1) {
     const latestRuntime = runtimeRef.current
@@ -319,7 +315,7 @@ export async function warmQuestionBank(
       canvasRef,
       questionBatchRequestRef,
       latestRuntime,
-      5,
+      Math.max(2, getQuestionGateCount() - 1),
       true,
       false,
       'background',
@@ -327,7 +323,7 @@ export async function warmQuestionBank(
   }
 }
 
-export async function refillQuestionCycle(
+export async function refillMissionQuestionQueue(
   runtimeRef: MutableRefObject<GameRuntime | null>,
   canvasRef: MutableRefObject<HTMLCanvasElement | null>,
   questionBatchRequestRef: MutableRefObject<number>,
@@ -339,7 +335,7 @@ export async function refillQuestionCycle(
       canvasRef,
       questionBatchRequestRef,
       runtime,
-      5,
+      getQuestionGateCount(),
       false,
       true,
       'boot',
@@ -355,7 +351,7 @@ export async function refillQuestionCycle(
     runtimeRef,
     canvasRef,
     questionBatchRequestRef,
-    2,
+    1,
   )
 }
 
@@ -365,8 +361,6 @@ export function buildQuestionResolution(
   selectedLabel: string,
   selectedIndex: number,
   openedAtMs: number,
-  rewardType: RewardKind | null,
-  rewardValue: number,
 ) {
   const correctIndex = question.choices.findIndex((choice) => choice.id === question.correctId)
   const correctChoice = correctIndex >= 0 ? question.choices[correctIndex] : null
@@ -385,7 +379,7 @@ export function buildQuestionResolution(
     correctLabel: correctChoice.label,
     responseTimeMs: round(performance.now() - openedAtMs),
     explanation,
-    rewardType: rewardType ?? question.rewardType,
-    rewardValue: rewardValue > 0 ? rewardValue : question.rewardValue,
+    rewardType: question.rewardType,
+    rewardValue: question.rewardValue,
   }
 }

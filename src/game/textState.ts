@@ -1,13 +1,16 @@
 import { getBossThreatLabel } from './bossPatterns'
+import type { ModalState } from './questionModalState'
+import { getEffectiveProjectileCount, getEffectiveWingmanCount } from './playerBuild'
 import {
   getActiveStage,
+  getAiStatusLabel,
   getNextQuestionThresholdPercent,
-  getStageQuestionCount,
+  getQuestionGateCount,
   round,
   type GameRuntime,
 } from './runtime'
 
-export function buildTextState(state: GameRuntime) {
+export function buildTextState(state: GameRuntime, modal: ModalState | null = null) {
   return JSON.stringify({
     mode: state.scene,
     coordinateSystem: 'origin top-left; +x right; +y down',
@@ -16,8 +19,15 @@ export function buildTextState(state: GameRuntime) {
       x: round(state.player.x),
       y: round(state.player.y),
       hp: state.player.hp,
-      weaponLevel: state.player.weaponLevel,
+      maxHp: state.player.maxHp,
+      projectileCount: state.player.build.projectileCount,
+      effectiveProjectileCount: getEffectiveProjectileCount(state.player.build, state.player.overdriveMs),
+      wingmanCount: state.player.build.wingmanCount,
+      effectiveWingmanCount: getEffectiveWingmanCount(state.player.build, state.player.overdriveMs),
+      fireRateLevel: state.player.build.fireRateLevel,
+      damageLevel: state.player.build.damageLevel,
       overdriveMs: round(state.player.overdriveMs),
+      wingmanCooldownMs: round(state.player.wingmanFireCooldownMs),
     },
     boss: {
       name: state.scene === 'menu' ? null : getActiveStage(state).bossName,
@@ -31,12 +41,24 @@ export function buildTextState(state: GameRuntime) {
       paused: state.questionPaused,
       loading: state.questionLoading,
       reason: state.questionReason,
-      index: Math.min(state.questionIndex + 1, getStageQuestionCount()),
+      phase: modal?.phase ?? null,
+      attempts: modal?.attempts ?? 0,
+      rewardOfferGenerated: modal?.rewardOfferGenerated ?? false,
+      rewardClaimed: modal?.rewardClaimed ?? false,
+      rewardSourceQuestionId: modal?.rewardSourceQuestionId ?? null,
+      index: Math.min(state.questionGateIndex + 1, getQuestionGateCount()),
       pending: state.questionTriggerPending,
       nextThresholdPercent: getNextQuestionThresholdPercent(state),
-      plannedReward: state.pendingRewardType,
       stageIntroMs: round(state.stageIntroMs),
       redeployMs: round(state.redeployMs),
+      offer: (modal?.rewardOffer ?? []).map((card) => ({
+        id: card.id,
+        offerId: card.offerId,
+        title: card.title,
+        kind: card.kindLabel,
+        currentValue: card.currentValue,
+        stackLabel: card.stackLabel,
+      })),
     },
     bossHazards: state.bossHazards.slice(0, 6).map((hazard) => ({
       kind: hazard.kind,
@@ -54,15 +76,26 @@ export function buildTextState(state: GameRuntime) {
         x: round(bullet.x),
         y: round(bullet.y),
       })),
+    allyBeams: state.wingmanBeams.slice(0, 4).map((beam) => ({
+      x1: round(beam.x1),
+      y1: round(beam.y1),
+      x2: round(beam.x2),
+      y2: round(beam.y2),
+      ttlMs: round(beam.ttlMs),
+      damage: beam.damage,
+    })),
     score: state.score,
     combo: state.session.combo,
     buffs: {
       overdriveActive: state.player.overdriveMs > 0,
       overdriveMs: round(state.player.overdriveMs),
-      pendingReward: state.pendingRewardType,
+    },
+    controls: {
+      move: 'drag',
     },
     ai: {
       mode: state.aiMode,
+      label: getAiStatusLabel(state),
       text: state.hudMessage.text,
     },
   })

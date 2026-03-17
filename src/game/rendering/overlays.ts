@@ -53,11 +53,7 @@ export function drawQuestionHold(ctx: CanvasRenderingContext2D, state: GameRunti
   ctx.fillStyle = '#61f3ff'
   ctx.font = `700 22px ${UI_FONT}`
   ctx.textAlign = 'center'
-  ctx.fillText(
-    state.questionReason === 'revive' ? '紧急复飞题同步中…' : '战术知识面板同步中…',
-    GAME_WIDTH / 2,
-    107,
-  )
+  ctx.fillText('题目同步中…', GAME_WIDTH / 2, 107)
   ctx.textAlign = 'left'
 }
 
@@ -77,17 +73,16 @@ export function drawStageClear(ctx: CanvasRenderingContext2D, state: GameRuntime
   ctx.textAlign = 'center'
   ctx.fillText('航区清空', GAME_WIDTH / 2, 372)
   ctx.font = `700 28px ${UI_FONT}`
-  ctx.fillText('核心残骸已经清除，准备进入下一阶段拦截。', GAME_WIDTH / 2, 424)
+  ctx.fillText('准备进入下一阶段', GAME_WIDTH / 2, 424)
   ctx.fillStyle = 'rgba(232,253,255,0.84)'
   ctx.font = `700 24px ${UI_FONT}`
-  ctx.fillText(`当前得分 ${state.score}`, GAME_WIDTH / 2, 470)
-  ctx.fillText(`机体剩余 ${state.player.hp}/${state.player.maxHp}   最高连击 ${state.session.maxCombo}`, GAME_WIDTH / 2, 506)
+  ctx.fillText(`得分 ${state.score}   机体 ${state.player.hp}/${state.player.maxHp}   连击 ${state.session.maxCombo}`, GAME_WIDTH / 2, 480)
   ctx.fillText(
     state.stageIndex + 1 < bossStages.length
       ? `下一目标 ${bossStages[state.stageIndex + 1].bossName}`
       : '下一目标 进入馆长最终结算',
     GAME_WIDTH / 2,
-    542,
+    522,
   )
   ctx.textAlign = 'left'
 
@@ -136,6 +131,9 @@ export function drawStageIntro(ctx: CanvasRenderingContext2D, state: GameRuntime
   ctx.fillStyle = 'rgba(232,253,255,0.84)'
   ctx.font = `700 24px ${UI_FONT}`
   ctx.fillText(stage.intro, GAME_WIDTH / 2, 414)
+  ctx.fillStyle = 'rgba(97,243,255,0.78)'
+  ctx.font = `700 20px ${UI_FONT}`
+  ctx.fillText('拖动闪避 · 自动开火', GAME_WIDTH / 2, 448)
 
   ctx.fillStyle = '#ffc16b'
   ctx.font = `900 58px ${UI_FONT}`
@@ -159,8 +157,8 @@ export function drawGameOver(ctx: CanvasRenderingContext2D, state: GameRuntime) 
   ctx.textAlign = 'center'
   ctx.fillText('任务中断', GAME_WIDTH / 2, 330)
   ctx.font = `700 30px ${UI_FONT}`
-  ctx.fillText('主脑已突破当前防线，拦截舰需要重新部署。', GAME_WIDTH / 2, 394)
-  ctx.fillText(`得分 ${state.score}   最高连击 ${state.session.maxCombo}`, GAME_WIDTH / 2, 440)
+  ctx.fillText('主脑突破防线', GAME_WIDTH / 2, 394)
+  ctx.fillText(`得分 ${state.score}   连击 ${state.session.maxCombo}`, GAME_WIDTH / 2, 440)
 
   ctx.textAlign = 'left'
   drawActionButton(ctx, {

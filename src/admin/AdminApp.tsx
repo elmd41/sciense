@@ -26,21 +26,7 @@ type QuestionDraft = Omit<QuestionBankItem, 'id' | 'createdAt' | 'updatedAt'>
 type TtsProfileDraft = Omit<ManagedTtsProfile, 'id' | 'createdAt' | 'updatedAt'>
 type QuestionGeneratorDraft = AiQuestionGenerationRequest
 
-const stageTagLabels: Record<string, string> = {
-  'phase-1': '第一关',
-  'phase-2': '第二关',
-  'phase-3': '第三关',
-  global: '通用题库',
-}
-
-const standardStageTags = ['phase-1', 'phase-2', 'phase-3', 'global'] as const
-
-const rewardTypeLabels: Record<string, string> = {
-  mixed: '自动混合',
-  weapon: '武器升级',
-  shield: '恢复生命',
-  overdrive: '触发过载',
-}
+const EDITOR_CHOICE_IDS = ['option-a', 'option-b', 'option-c'] as const
 
 const languageTypeLabels: Record<string, string> = {
   Chinese: '中文',
@@ -52,29 +38,40 @@ const ttsRecordSourceLabels: Record<string, string> = {
   fallback: '保底生成',
 }
 
+function buildProfileInternalName(profile: Pick<ManagedTtsProfile, 'voice' | 'model' | 'languageType'>) {
+  return `${profile.voice}-${profile.model}-${profile.languageType}`
+}
+
+function buildEditorChoices(
+  sourceChoices: Array<{ id: string; label: string; tag?: string }> = [],
+  sourceCorrectId?: string,
+) {
+  const choices = EDITOR_CHOICE_IDS.map((id, index) => ({
+    id,
+    label: sourceChoices[index]?.label ?? '',
+    tag: '',
+  }))
+  const correctIndex = sourceChoices.findIndex((choice) => choice.id === sourceCorrectId)
+  return {
+    choices,
+    correctId: EDITOR_CHOICE_IDS[correctIndex >= 0 ? correctIndex : 0],
+  }
+}
+
 const emptyQuestionDraft = (): QuestionDraft => ({
   code: '',
   topic: '',
   prompt: '',
-  choices: [
-    { id: 'option-a', label: '', tag: '' },
-    { id: 'option-b', label: '', tag: '' },
-    { id: 'option-c', label: '', tag: '' },
-  ],
-  correctId: 'option-a',
-  rewardType: 'weapon',
-  rewardValue: 1,
+  ...buildEditorChoices(),
   correctInsight: '',
   wrongExplanation: '',
-  stageTag: 'global',
-  difficultyTag: 'core',
   priority: 0,
   isActive: true,
   source: 'manual',
 })
 
 const emptyProfileDraft = (): TtsProfileDraft => ({
-  name: '新建音色',
+  name: buildProfileInternalName({ voice: 'Cherry', model: 'qwen3-tts-flash', languageType: 'Chinese' }),
   provider: 'dashscope',
   model: 'qwen3-tts-flash',
   voice: 'Cherry',
@@ -87,11 +84,26 @@ const emptyProfileDraft = (): TtsProfileDraft => ({
 
 const emptyGeneratorDraft = (): QuestionGeneratorDraft => ({
   count: 3,
-  stageTag: 'phase-1',
-  difficultyTag: 'core',
-  rewardType: 'mixed',
   topicHint: '',
 })
+
+function buildQuestionDraft(question: QuestionBankItem | null): QuestionDraft {
+  if (!question) {
+    return emptyQuestionDraft()
+  }
+
+  return {
+    code: question.code,
+    topic: question.topic,
+    prompt: question.prompt,
+    ...buildEditorChoices(question.choices, question.correctId),
+    correctInsight: question.correctInsight,
+    wrongExplanation: question.wrongExplanation,
+    priority: question.priority,
+    isActive: question.isActive,
+    source: question.source,
+  }
+}
 
 export function AdminApp() {
   const [bootstrap, setBootstrap] = useState<AdminBootstrap | null>(null)
@@ -135,26 +147,7 @@ export function AdminApp() {
 
       const selectedQuestion =
         nextQuestionId === 'new' ? null : data.questions.find((item) => item.id === nextQuestionId) ?? null
-      setQuestionDraft(
-        selectedQuestion
-          ? {
-              code: selectedQuestion.code,
-              topic: selectedQuestion.topic,
-              prompt: selectedQuestion.prompt,
-              choices: selectedQuestion.choices.map((choice) => ({ ...choice })),
-              correctId: selectedQuestion.correctId,
-              rewardType: selectedQuestion.rewardType,
-              rewardValue: selectedQuestion.rewardValue,
-              correctInsight: selectedQuestion.correctInsight,
-              wrongExplanation: selectedQuestion.wrongExplanation,
-              stageTag: selectedQuestion.stageTag,
-              difficultyTag: selectedQuestion.difficultyTag,
-              priority: selectedQuestion.priority,
-              isActive: selectedQuestion.isActive,
-              source: selectedQuestion.source,
-            }
-          : emptyQuestionDraft(),
-      )
+      setQuestionDraft(buildQuestionDraft(selectedQuestion))
 
       const selectedProfile =
         nextProfileId === 'new' ? null : data.ttsProfiles.find((item) => item.id === nextProfileId) ?? null
@@ -207,17 +200,6 @@ export function AdminApp() {
   const activeProfile = selectedProfileId === 'new'
     ? null
     : bootstrap?.ttsProfiles.find((item) => item.id === selectedProfileId) ?? null
-  const questionStageTagSelectValue = standardStageTags.includes(questionDraft.stageTag as typeof standardStageTags[number])
-    ? questionDraft.stageTag
-    : '__custom__'
-
-  function formatStageTag(stageTag: string) {
-    return stageTagLabels[stageTag] ?? stageTag
-  }
-
-  function formatRewardType(rewardType: string) {
-    return rewardTypeLabels[rewardType] ?? rewardType
-  }
 
   function formatLanguageType(languageType: string) {
     return languageTypeLabels[languageType] ?? languageType
@@ -255,22 +237,7 @@ export function AdminApp() {
     }
 
     setSelectedQuestionId(question.id)
-    setQuestionDraft({
-      code: question.code,
-      topic: question.topic,
-      prompt: question.prompt,
-      choices: question.choices.map((choice) => ({ ...choice })),
-      correctId: question.correctId,
-      rewardType: question.rewardType,
-      rewardValue: question.rewardValue,
-      correctInsight: question.correctInsight,
-      wrongExplanation: question.wrongExplanation,
-      stageTag: question.stageTag,
-      difficultyTag: question.difficultyTag,
-      priority: question.priority,
-      isActive: question.isActive,
-      source: question.source,
-    })
+    setQuestionDraft(buildQuestionDraft(question))
   }
 
   function openProfileEditor(profile: ManagedTtsProfile | null) {
@@ -295,20 +262,23 @@ export function AdminApp() {
   }
 
   async function handleSaveQuestion() {
-    const normalizedChoiceIds = questionDraft.choices.map((choice) => choice.id.trim())
-    if (normalizedChoiceIds.some((choiceId) => !choiceId)) {
-      setMessage('保存题目前请填写每个选项的唯一 id。')
+    const normalizedLabels = questionDraft.choices.map((choice) => choice.label.trim())
+    if (normalizedLabels.some((label) => !label)) {
+      setMessage('保存题目前请填写每个选项的显示文案。')
       return
     }
 
-    if (new Set(normalizedChoiceIds).size !== normalizedChoiceIds.length) {
-      setMessage('选项 id 不能重复，请先调整后再保存。')
+    if (!questionDraft.topic.trim() || !questionDraft.prompt.trim()) {
+      setMessage('请先填写题目主题和题面。')
       return
     }
 
     setSaving(true)
     try {
-      const saved = await saveQuestion(questionDraft, selectedQuestionId === 'new' ? undefined : selectedQuestionId)
+      const saved = await saveQuestion(
+        questionDraft,
+        selectedQuestionId === 'new' ? undefined : selectedQuestionId,
+      )
       setMessage(`题目“${saved.topic}”已保存。`)
       await loadAdmin(saved.id, selectedProfileId)
     } catch (error) {
@@ -371,8 +341,15 @@ export function AdminApp() {
   async function handleSaveProfile() {
     setSaving(true)
     try {
-      const saved = await saveTtsProfile(profileDraft, selectedProfileId === 'new' ? undefined : selectedProfileId)
-      setMessage(`音色配置“${saved.name}”已保存。`)
+      const saved = await saveTtsProfile(
+        {
+          ...profileDraft,
+          name: buildProfileInternalName(profileDraft),
+          outputFormat: 'wav',
+        },
+        selectedProfileId === 'new' ? undefined : selectedProfileId,
+      )
+      setMessage(`音色已保存：${saved.voice}`)
       await loadAdmin(selectedQuestionId, saved.id)
     } catch (error) {
       setMessage(`保存音色失败：${error instanceof Error ? error.message : '未知错误'}`)
@@ -389,7 +366,7 @@ export function AdminApp() {
     setSaving(true)
     try {
       const profile = await activateTtsProfile(selectedProfileId)
-      setMessage(`已启用音色：${profile.name}`)
+      setMessage(`已启用音色：${profile.voice}`)
       await loadAdmin(selectedQuestionId, profile.id)
     } catch (error) {
       setMessage(`启用音色失败：${error instanceof Error ? error.message : '未知错误'}`)
@@ -499,7 +476,7 @@ export function AdminApp() {
 
         <div className={styles.stats}>
           <div className={styles.statCard}>
-            <div className={styles.statLabel}>题库种子</div>
+            <div className={styles.statLabel}>共享题池</div>
             <div className={styles.statValue}>{bootstrap?.activeQuestionCount ?? 0}</div>
           </div>
           <div className={styles.statCard}>
@@ -521,11 +498,11 @@ export function AdminApp() {
         <header className={styles.toolbar}>
           <div>
             <h2 className={styles.toolbarTitle}>题库管理 + 阿里 TTS 管理</h2>
-            <p className={styles.toolbarHint}>改完题库后，游戏重新进入就会拉取新的 15 题种子；改完音色后，讲解会优先走远端语音。</p>
+            <p className={styles.toolbarHint}>改完共享题池后，新一局游戏会按新的洗牌顺序出题；改完音色后，讲解会优先走远端语音。</p>
           </div>
           <div className={styles.row}>
             {saving ? <span className={styles.spinner} /> : null}
-            <span className={styles.badge}>{bootstrap?.activeTtsProfile ? `已启用 ${bootstrap.activeTtsProfile.name}` : '未启用远端语音'}</span>
+            <span className={styles.badge}>{bootstrap?.activeTtsProfile ? `已启用 ${bootstrap.activeTtsProfile.voice}` : '未启用远端语音'}</span>
             <span className={styles.badgeSoft}>{bootstrap?.questions.length ?? 0} 条题目</span>
           </div>
         </header>
@@ -536,36 +513,14 @@ export function AdminApp() {
               <div className={styles.panelTitleRow}>
                 <div>
                   <h3 className={styles.panelTitle}>AI 出题</h3>
-                  <div className={styles.muted}>让 AI 直接生成并写入题库；后端会自动跳过与现有题库重复的题。</div>
+                  <div className={styles.muted}>AI 生成的是共享题，不再绑定关卡或奖励；后端会自动跳过重复题。</div>
                 </div>
               </div>
 
               <div className={styles.formGrid}>
                 <label className={styles.field}>
-                  <span className={styles.label}>关卡标签</span>
-                  <select className={styles.select} value={generatorDraft.stageTag} onChange={(event) => setGeneratorDraft({ ...generatorDraft, stageTag: event.target.value })}>
-                    <option value="phase-1">第一关</option>
-                    <option value="phase-2">第二关</option>
-                    <option value="phase-3">第三关</option>
-                    <option value="global">通用题库</option>
-                  </select>
-                </label>
-                <label className={styles.field}>
                   <span className={styles.label}>生成数量</span>
                   <input className={styles.input} type="number" min={1} max={8} value={generatorDraft.count} onChange={(event) => setGeneratorDraft({ ...generatorDraft, count: Math.min(8, Math.max(1, Number(event.target.value) || 1)) })} />
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.label}>难度标签</span>
-                  <input className={styles.input} value={generatorDraft.difficultyTag} onChange={(event) => setGeneratorDraft({ ...generatorDraft, difficultyTag: event.target.value })} />
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.label}>奖励偏好</span>
-                  <select className={styles.select} value={generatorDraft.rewardType} onChange={(event) => setGeneratorDraft({ ...generatorDraft, rewardType: event.target.value as QuestionGeneratorDraft['rewardType'] })}>
-                    <option value="mixed">自动混合</option>
-                    <option value="weapon">武器升级</option>
-                    <option value="shield">恢复生命</option>
-                    <option value="overdrive">触发过载</option>
-                  </select>
                 </label>
                 <label className={styles.fieldWide}>
                   <span className={styles.label}>主题提示</span>
@@ -587,7 +542,7 @@ export function AdminApp() {
               <div className={styles.panelTitleRow}>
                 <div>
                   <h3 className={styles.panelTitle}>题库列表</h3>
-                  <div className={styles.muted}>管理进入游戏题库轮询的核心知识种子。</div>
+                  <div className={styles.muted}>管理整局共享题池里的知识题目。</div>
                 </div>
                 <div className={styles.row}>
                   <button type="button" className={styles.smallButton} disabled={saving} onClick={() => openQuestionEditor(null)}>
@@ -609,8 +564,7 @@ export function AdminApp() {
                     <div className={styles.listTitle}>{question.topic}</div>
                     <div className={styles.muted}>{question.prompt}</div>
                     <div className={styles.listMeta}>
-                      <span className={styles.badge}>{formatRewardType(question.rewardType)}</span>
-                      <span className={styles.badgeWarm}>{formatStageTag(question.stageTag)}</span>
+                      <span className={styles.badge}>{question.source === 'ai-generated' ? 'AI 生成' : '共享题'}</span>
                       <span className={styles.badgeSoft}>{question.isActive ? '启用中' : '已停用'}</span>
                     </div>
                   </div>
@@ -622,15 +576,11 @@ export function AdminApp() {
               <div className={styles.panelTitleRow}>
                 <div>
                   <h3 className={styles.panelTitle}>{activeQuestion ? `编辑题目 #${activeQuestion.id}` : '创建新题目'}</h3>
-                  <div className={styles.muted}>正确答案、奖励类型和讲解都从这里控制。</div>
+                  <div className={styles.muted}>这里只编辑题目内容。增益由游戏运行时随机发放，不在这里配置。</div>
                 </div>
               </div>
 
               <div className={styles.formGrid}>
-                <label className={styles.field}>
-                  <span className={styles.label}>题目标识</span>
-                  <input className={styles.input} value={questionDraft.code} onChange={(event) => setQuestionDraft({ ...questionDraft, code: event.target.value })} />
-                </label>
                 <label className={styles.field}>
                   <span className={styles.label}>主题</span>
                   <input className={styles.input} value={questionDraft.topic} onChange={(event) => setQuestionDraft({ ...questionDraft, topic: event.target.value })} />
@@ -639,85 +589,31 @@ export function AdminApp() {
                   <span className={styles.label}>题面</span>
                   <input className={styles.input} value={questionDraft.prompt} onChange={(event) => setQuestionDraft({ ...questionDraft, prompt: event.target.value })} />
                 </label>
-                <label className={styles.field}>
-                  <span className={styles.label}>阶段标签</span>
-                  <select
-                    className={styles.select}
-                    value={questionStageTagSelectValue}
-                    onChange={(event) => {
-                      const nextValue = event.target.value
-                      setQuestionDraft({
-                        ...questionDraft,
-                        stageTag: nextValue === '__custom__' ? questionDraft.stageTag : nextValue,
-                      })
-                    }}
-                  >
-                    <option value="phase-1">第一关</option>
-                    <option value="phase-2">第二关</option>
-                    <option value="phase-3">第三关</option>
-                    <option value="global">通用题库</option>
-                    <option value="__custom__">自定义标签</option>
-                  </select>
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.label}>优先级</span>
-                  <input className={styles.input} type="number" value={questionDraft.priority} onChange={(event) => setQuestionDraft({ ...questionDraft, priority: Number(event.target.value) || 0 })} />
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.label}>奖励类型</span>
-                  <select className={styles.select} value={questionDraft.rewardType} onChange={(event) => setQuestionDraft({ ...questionDraft, rewardType: event.target.value as QuestionDraft['rewardType'] })}>
-                    <option value="weapon">武器升级</option>
-                    <option value="shield">恢复生命</option>
-                    <option value="overdrive">触发过载</option>
-                  </select>
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.label}>奖励值</span>
-                  <input className={styles.input} type="number" value={questionDraft.rewardValue} onChange={(event) => setQuestionDraft({ ...questionDraft, rewardValue: Number(event.target.value) || 1 })} />
-                </label>
-                {questionStageTagSelectValue === '__custom__' ? (
-                  <label className={styles.fieldWide}>
-                    <span className={styles.label}>自定义阶段标签</span>
-                    <input className={styles.input} value={questionDraft.stageTag} onChange={(event) => setQuestionDraft({ ...questionDraft, stageTag: event.target.value })} />
-                  </label>
-                ) : (
-                  <div className={styles.fieldWide}>
-                    <span className={styles.label}>当前阶段显示</span>
-                    <div className={styles.muted}>{formatStageTag(questionDraft.stageTag)}</div>
-                  </div>
-                )}
               </div>
 
               <div className={styles.choiceGrid}>
                 {questionDraft.choices.map((choice, index) => (
-                  <div key={`choice-slot-${index}`} className={styles.choiceCard}>
-                    <div className={styles.label}>选项 {index + 1}</div>
+                  <div
+                    key={`choice-slot-${index}`}
+                    className={`${styles.choiceCard} ${questionDraft.correctId === choice.id ? styles.choiceCardActive : ''}`}
+                  >
+                    <div className={styles.choiceHeader}>
+                      <div className={styles.label}>选项 {index + 1}</div>
+                      <button
+                        type="button"
+                        className={questionDraft.correctId === choice.id ? styles.choicePillActive : styles.choicePill}
+                        onClick={() => setQuestionDraft({ ...questionDraft, correctId: choice.id })}
+                      >
+                        {questionDraft.correctId === choice.id ? '正确答案' : '设为正确答案'}
+                      </button>
+                    </div>
                     <input
                       className={styles.input}
-                      value={choice.id}
-                      onChange={(event) => {
-                        const choices = questionDraft.choices.slice()
-                        choices[index] = { ...choice, id: event.target.value }
-                        setQuestionDraft({ ...questionDraft, choices })
-                      }}
-                    />
-                    <input
-                      className={styles.input}
-                      placeholder="显示文案"
+                      placeholder="填写选项文案"
                       value={choice.label}
                       onChange={(event) => {
                         const choices = questionDraft.choices.slice()
                         choices[index] = { ...choice, label: event.target.value }
-                        setQuestionDraft({ ...questionDraft, choices })
-                      }}
-                    />
-                    <input
-                      className={styles.input}
-                      placeholder="短标签"
-                      value={choice.tag ?? ''}
-                      onChange={(event) => {
-                        const choices = questionDraft.choices.slice()
-                        choices[index] = { ...choice, tag: event.target.value }
                         setQuestionDraft({ ...questionDraft, choices })
                       }}
                     />
@@ -726,16 +622,6 @@ export function AdminApp() {
               </div>
 
               <div className={styles.formGrid}>
-                <label className={styles.field}>
-                  <span className={styles.label}>正确答案</span>
-                  <select className={styles.select} value={questionDraft.correctId} onChange={(event) => setQuestionDraft({ ...questionDraft, correctId: event.target.value })}>
-                    {questionDraft.choices.map((choice, index) => (
-                      <option key={`correct-option-${index}`} value={choice.id}>
-                        {choice.id}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 <label className={styles.field}>
                   <span className={styles.label}>启用状态</span>
                   <select className={styles.select} value={questionDraft.isActive ? 'true' : 'false'} onChange={(event) => setQuestionDraft({ ...questionDraft, isActive: event.target.value === 'true' })}>
@@ -774,7 +660,7 @@ export function AdminApp() {
               <div className={styles.panelTitleRow}>
                 <div>
                   <h3 className={styles.panelTitle}>阿里 TTS 配置</h3>
-                  <div className={styles.muted}>当前默认接入 DashScope Qwen-TTS，可切语音、模型和讲解指令。</div>
+                  <div className={styles.muted}>这里只保留语音真正有影响的项：模型、音色、语言和讲解指令。</div>
                 </div>
                 <button type="button" className={styles.smallButton} disabled={saving} onClick={() => openProfileEditor(null)}>
                   新建音色
@@ -788,13 +674,11 @@ export function AdminApp() {
                     className={`${styles.listItem} ${profile.id === selectedProfileId ? styles.listItemActive : ''}`}
                     onClick={() => openProfileEditor(profile)}
                   >
-                    <div className={styles.listTitle}>{profile.name}</div>
+                    <div className={styles.listTitle}>{profile.voice}</div>
                     <div className={styles.muted}>
-                      {profile.model} · {profile.voice}
+                      {profile.model} · {formatLanguageType(profile.languageType)}
                     </div>
                     <div className={styles.listMeta}>
-                      <span className={styles.badge}>{formatLanguageType(profile.languageType)}</span>
-                      <span className={styles.badgeWarm}>{profile.outputFormat}</span>
                       {profile.isActive ? <span className={styles.badgeSoft}>已启用</span> : null}
                     </div>
                   </div>
@@ -802,10 +686,6 @@ export function AdminApp() {
               </div>
 
               <div className={styles.formGrid}>
-                <label className={styles.field}>
-                  <span className={styles.label}>名称</span>
-                  <input className={styles.input} value={profileDraft.name} onChange={(event) => setProfileDraft({ ...profileDraft, name: event.target.value })} />
-                </label>
                 <label className={styles.field}>
                   <span className={styles.label}>模型</span>
                   <select className={styles.select} value={profileDraft.model} onChange={(event) => setProfileDraft({ ...profileDraft, model: event.target.value })}>
@@ -815,20 +695,19 @@ export function AdminApp() {
                 </label>
                 <label className={styles.field}>
                   <span className={styles.label}>音色</span>
-                  <input className={styles.input} value={profileDraft.voice} onChange={(event) => setProfileDraft({ ...profileDraft, voice: event.target.value })} />
+                  <select className={styles.select} value={profileDraft.voice} onChange={(event) => setProfileDraft({ ...profileDraft, voice: event.target.value })}>
+                    {(bootstrap?.voicePresets.length ? bootstrap.voicePresets : [{ label: profileDraft.voice, value: profileDraft.voice }]).map((voice) => (
+                      <option key={voice.value} value={voice.value}>
+                        {voice.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label className={styles.field}>
                   <span className={styles.label}>语言</span>
                   <select className={styles.select} value={profileDraft.languageType} onChange={(event) => setProfileDraft({ ...profileDraft, languageType: event.target.value })}>
                     <option value="Chinese">中文</option>
                     <option value="English">英文</option>
-                  </select>
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.label}>输出格式</span>
-                  <select className={styles.select} value={profileDraft.outputFormat} onChange={(event) => setProfileDraft({ ...profileDraft, outputFormat: event.target.value })}>
-                    <option value="wav">wav</option>
-                    <option value="mp3">mp3</option>
                   </select>
                 </label>
                 <label className={styles.field}>
@@ -842,14 +721,6 @@ export function AdminApp() {
                   <span className={styles.label}>讲解指令</span>
                   <textarea className={styles.textarea} value={profileDraft.instructions} onChange={(event) => setProfileDraft({ ...profileDraft, instructions: event.target.value })} placeholder="例如：用亲切、像馆长的语气朗读，不要太快。" />
                 </label>
-              </div>
-
-              <div className={styles.rowWrap}>
-                {bootstrap?.voicePresets.map((voice) => (
-                  <button key={voice.value} type="button" className={styles.smallButton} onClick={() => setProfileDraft({ ...profileDraft, voice: voice.value })}>
-                    {voice.label}
-                  </button>
-                ))}
               </div>
 
               <div className={styles.splitActions}>
@@ -890,7 +761,7 @@ export function AdminApp() {
               {previewRecord ? (
                 <div className={styles.audioCard}>
                   <div className={styles.audioTitle}>
-                    {previewRecord.profile?.name ?? bootstrap?.activeTtsProfile?.name ?? '当前音色'}
+                    {previewRecord.profile?.voice ?? bootstrap?.activeTtsProfile?.voice ?? '当前音色'}
                   </div>
                   <div className={styles.muted}>
                     {previewRecord.characters} 字符 · {previewRecord.providerMode === 'remote' ? '阿里 TTS' : '浏览器 TTS'}

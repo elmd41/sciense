@@ -245,14 +245,42 @@ function spawnSentinelScissorsPattern(state: GameRuntime) {
   const leftOriginX = state.boss.x - 92
   const rightOriginX = state.boss.x + 92
   const slashOffsets = [-0.46, -0.26, -0.08]
+  const lowerY = GAME_HEIGHT - 142
+  const leftImpactX = clamp(state.boss.x - 196, 170, 1430)
+  const rightImpactX = clamp(state.boss.x + 196, 170, 1430)
 
   slashOffsets.forEach((offset, index) => {
     pushBossBullet(state, leftOriginX, state.boss.y + 8, Math.PI / 2 + offset, 260 + index * 28, 1, 10, 'saw')
     pushBossBullet(state, rightOriginX, state.boss.y + 8, Math.PI / 2 - offset, 260 + index * 28, 1, 10, 'saw')
   })
 
+  pushBeamHazard(state, leftOriginX, state.boss.y + 12, rightImpactX, lowerY, 18, '#61f3ff', 180, 1)
+  pushBeamHazard(state, rightOriginX, state.boss.y + 12, leftImpactX, lowerY, 18, '#61f3ff', 180, 1)
+
   if (isBossEnraged(state)) {
     pushStraightBossBullet(state, state.boss.x, state.boss.y + 28, 340, 2, 13, 'slug')
+    pushBeamHazard(
+      state,
+      state.boss.x - 34,
+      state.boss.y + 20,
+      clamp(state.boss.x + 110, 180, 1420),
+      GAME_HEIGHT - 224,
+      12,
+      '#89f4ff',
+      140,
+      1,
+    )
+    pushBeamHazard(
+      state,
+      state.boss.x + 34,
+      state.boss.y + 20,
+      clamp(state.boss.x - 110, 180, 1420),
+      GAME_HEIGHT - 224,
+      12,
+      '#89f4ff',
+      140,
+      1,
+    )
   }
 }
 
@@ -285,6 +313,7 @@ function spawnForgeFanPattern(state: GameRuntime) {
   const offsets = isBossEnraged(state)
     ? [-0.82, -0.56, -0.36, -0.14, 0.14, 0.36, 0.56, 0.82]
     : [-0.68, -0.42, -0.18, 0.18, 0.42, 0.68]
+  const impactY = GAME_HEIGHT - 154
 
   offsets.forEach((offset, index) => {
     pushBossBullet(state, state.boss.x, state.boss.y + 22, Math.PI / 2 + offset, 220 + index * 16, 1, 11, 'ember')
@@ -292,6 +321,13 @@ function spawnForgeFanPattern(state: GameRuntime) {
 
   pushBossBullet(state, state.boss.x - 74, state.boss.y + 12, Math.PI / 2 - 0.12, 210, 2, 13, 'slug')
   pushBossBullet(state, state.boss.x + 74, state.boss.y + 12, Math.PI / 2 + 0.12, 210, 2, 13, 'slug')
+  pushBeamHazard(state, state.boss.x - 78, state.boss.y + 14, state.boss.x - 180, impactY, 18, '#ffc16b', 200, 1)
+  pushBeamHazard(state, state.boss.x, state.boss.y + 18, state.boss.x, impactY + 14, 18, '#ffc16b', 180, 1)
+  pushBeamHazard(state, state.boss.x + 78, state.boss.y + 14, state.boss.x + 180, impactY, 18, '#ffc16b', 200, 1)
+
+  if (isBossEnraged(state)) {
+    pushStraightBossBullet(state, state.boss.x, state.boss.y + 28, 320, 2, 14, 'slug')
+  }
 }
 
 function spawnForgeColumnsPattern(state: GameRuntime) {
@@ -349,23 +385,54 @@ function spawnTitanGridPattern(state: GameRuntime) {
 }
 
 function spawnTitanPincerPattern(state: GameRuntime) {
-  const leftOffsets = [-0.42, -0.24, -0.06]
-  const rightOffsets = [0.42, 0.24, 0.06]
+  const targetX = clamp(state.boss.telegraphTargetX ?? state.player.x, 280, 1320)
+  const targetY = clamp(state.boss.telegraphTargetY ?? (state.player.y - 18), 320, GAME_HEIGHT - 220)
+  const pinchLeftX = clamp(targetX - 96, 170, 1430)
+  const pinchRightX = clamp(targetX + 96, 170, 1430)
+  const pinchY = GAME_HEIGHT - 144
+  const leftOriginX = state.boss.x - 118
+  const rightOriginX = state.boss.x + 118
+  const leftSlugTargetX = targetX - 60
+  const rightSlugTargetX = targetX + 60
+  const leftAngle = Math.atan2(pinchY - (state.boss.y + 8), pinchLeftX - leftOriginX)
+  const rightAngle = Math.atan2(pinchY - (state.boss.y + 8), pinchRightX - rightOriginX)
+  const angleSpread = [-0.16, 0, 0.16]
 
-  leftOffsets.forEach((offset, index) => {
-    pushBossBullet(state, state.boss.x - 118, state.boss.y + 8, Math.PI / 2 + offset, 270 + index * 24, 1, 10, 'grid')
+  angleSpread.forEach((offset, index) => {
+    pushBossBullet(state, leftOriginX, state.boss.y + 8, leftAngle + offset, 280 + index * 24, 1, 10, 'grid')
   })
 
-  rightOffsets.forEach((offset, index) => {
-    pushBossBullet(state, state.boss.x + 118, state.boss.y + 8, Math.PI / 2 + offset, 270 + index * 24, 1, 10, 'grid')
+  angleSpread.forEach((offset, index) => {
+    pushBossBullet(state, rightOriginX, state.boss.y + 8, rightAngle - offset, 280 + index * 24, 1, 10, 'grid')
   })
 
-  ;[-36, 36].forEach((offset) => {
-    pushStraightBossBullet(state, state.boss.x + offset, state.boss.y + 26, 300, 2, 12, 'grid')
-  })
+  pushBeamHazard(state, leftOriginX, state.boss.y + 10, pinchLeftX, pinchY, 16, '#9bfec9', 190, 1)
+  pushBeamHazard(state, rightOriginX, state.boss.y + 10, pinchRightX, pinchY, 16, '#9bfec9', 190, 1)
+  pushColumnHazard(state, pinchLeftX, 30, state.boss.y + 18, GAME_HEIGHT - 104, '#9bfec9', 210, 1)
+  pushColumnHazard(state, pinchRightX, 30, state.boss.y + 18, GAME_HEIGHT - 104, '#9bfec9', 210, 1)
+  pushBossBullet(
+    state,
+    state.boss.x - 30,
+    state.boss.y + 24,
+    Math.atan2(targetY - (state.boss.y + 24), leftSlugTargetX - (state.boss.x - 30)),
+    320,
+    2,
+    12,
+    'grid',
+  )
+  pushBossBullet(
+    state,
+    state.boss.x + 30,
+    state.boss.y + 24,
+    Math.atan2(targetY - (state.boss.y + 24), rightSlugTargetX - (state.boss.x + 30)),
+    320,
+    2,
+    12,
+    'grid',
+  )
 
   if (isBossEnraged(state)) {
-    const aimedAngle = Math.atan2(state.player.y - state.boss.y, state.player.x - state.boss.x)
+    const aimedAngle = Math.atan2(targetY - state.boss.y, targetX - state.boss.x)
     pushBossBullet(state, state.boss.x, state.boss.y + 10, aimedAngle, 360, 2, 12, 'slug')
   }
 }
@@ -410,11 +477,11 @@ function spawnTitanArrayPattern(state: GameRuntime) {
 export function getBossTelegraphDuration(state: GameRuntime) {
   switch (state.boss.telegraphKind) {
     case 'sentinel-lock':
-      return isBossEnraged(state) ? 560 : 720
+      return (isBossEnraged(state) ? 560 : 720) + (state.questionGateIndex === 0 ? 140 : 0)
     case 'sentinel-scissors':
-      return isBossEnraged(state) ? 520 : 640
+      return (isBossEnraged(state) ? 520 : 640) + (state.questionGateIndex === 0 ? 120 : 0)
     case 'sentinel-drop':
-      return isBossEnraged(state) ? 480 : 580
+      return (isBossEnraged(state) ? 480 : 580) + (state.questionGateIndex === 0 ? 120 : 0)
     case 'forge-fan':
       return isBossEnraged(state) ? 560 : 720
     case 'forge-columns':
@@ -434,11 +501,16 @@ export function getBossTelegraphDuration(state: GameRuntime) {
 
 export function beginBossAttack(state: GameRuntime) {
   state.boss.telegraphKind = getNextBossPattern(state)
-  state.boss.telegraphTargetX = state.boss.telegraphKind === 'sentinel-lock' ? state.player.x : null
-  state.boss.telegraphTargetY = state.boss.telegraphKind === 'sentinel-lock' ? state.player.y - 16 : null
+  const snapshotTarget =
+    state.boss.telegraphKind === 'sentinel-lock' || state.boss.telegraphKind === 'titan-pincer'
+      ? { x: state.player.x, y: state.player.y - 16 }
+      : null
+  state.boss.telegraphTargetX = snapshotTarget?.x ?? null
+  state.boss.telegraphTargetY = snapshotTarget?.y ?? null
   const duration = getBossTelegraphDuration(state)
   state.boss.telegraphMs = duration
   state.boss.telegraphTotalMs = duration
+  addPulse(state, state.boss.x, state.boss.y + 18, getActiveStage(state).accent, 56)
 }
 
 export function updateBossMovement(state: GameRuntime, dt: number) {
@@ -493,7 +565,7 @@ export function updateBossMovement(state: GameRuntime, dt: number) {
   }
 
   if (state.boss.telegraphKind === 'titan-pincer') {
-    const targetX = clamp(state.player.x, 340, 1260)
+    const targetX = clamp(state.boss.telegraphTargetX ?? state.player.x, 340, 1260)
     state.boss.x = lerp(state.boss.x, targetX, 0.06)
     state.boss.y = lerp(state.boss.y, 182, 0.08)
     return
@@ -507,7 +579,8 @@ export function updateBossMovement(state: GameRuntime, dt: number) {
 
 export function getBossFireCooldown(state: GameRuntime) {
   if (state.stageIndex === 0) {
-    return isBossEnraged(state) ? 700 : 940
+    const baseCooldown = isBossEnraged(state) ? 700 : 940
+    return baseCooldown + (state.questionGateIndex === 0 ? 260 : 0)
   }
 
   if (state.stageIndex === 1) {
@@ -520,25 +593,25 @@ export function getBossFireCooldown(state: GameRuntime) {
 export function getBossThreatLabel(state: GameRuntime) {
   switch (state.boss.telegraphKind) {
     case 'sentinel-lock':
-      return '截击锁定点杀'
+      return '猎隼锁定贯穿'
     case 'sentinel-scissors':
-      return '剪刀交叉扫射'
+      return '猎隼交叉切轨'
     case 'sentinel-drop':
-      return '侧舱下压封线'
+      return '猎隼下压封线'
     case 'forge-fan':
-      return '轰炸扇面压制'
+      return '重锤熔流扇压'
     case 'forge-columns':
       return '重锤柱列坠压'
     case 'forge-barrage':
-      return '双翼地毯轰炸'
+      return '重锤双臂灼射'
     case 'titan-grid':
-      return '矩阵封路落墙'
+      return '中枢矩阵封锁'
     case 'titan-pincer':
-      return '旗舰双翼合围'
+      return '中枢夹击闭合'
     case 'titan-array':
-      return '阵列主炮齐射'
+      return '中枢主阵列齐射'
     default:
-      return state.stageIndex === 0 ? '截击巡航' : state.stageIndex === 1 ? '轰炸校准' : '旗舰布阵'
+      return state.stageIndex === 0 ? '猎隼机动' : state.stageIndex === 1 ? '重锤校准' : '中枢布控'
   }
 }
 

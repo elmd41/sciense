@@ -12,7 +12,7 @@ export type DifficultyMode = 'adaptive' | 'boost' | 'focus'
 export type BadgeStyle = 'nova' | 'aurora' | 'ember'
 
 export type RewardKind = 'weapon' | 'shield' | 'overdrive'
-export type QuestionFlowReason = 'stage' | 'revive'
+export type QuestionFlowReason = 'stage'
 export type QuestionSource = 'live' | 'fallback' | 'configured'
 
 export interface SessionState {
@@ -93,7 +93,7 @@ export interface QuestionRequestContext {
   promptSeed: string
   rewardType: RewardKind
   rewardValue: number
-  questionIndex: number
+  questionGateIndex: number
   session: SessionState
 }
 
@@ -156,12 +156,8 @@ export interface QuestionBankItem {
   prompt: string
   choices: Array<{ id: string; label: string; tag?: string }>
   correctId: string
-  rewardType: RewardKind
-  rewardValue: number
   correctInsight: string
   wrongExplanation: string
-  stageTag: string
-  difficultyTag: string
   priority: number
   isActive: boolean
   source: string
@@ -180,9 +176,6 @@ export interface AdminBootstrap {
 
 export interface AiQuestionGenerationRequest {
   count: number
-  stageTag: string
-  difficultyTag: string
-  rewardType: RewardKind | 'mixed'
   topicHint: string
 }
 
