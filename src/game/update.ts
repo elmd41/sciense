@@ -40,6 +40,7 @@ import {
   type EngineCommand,
   getActiveStage,
   getFallbackQuestionSeed,
+  getNextQuestionGateType,
   getNextQuestionThresholdHp,
   getQuestionGateCount,
   lerp,
@@ -62,11 +63,7 @@ function beginCombatRedeploy(state: GameRuntime, durationMs = COMBAT_REDEPLOY_MS
 }
 
 function canOpenStageQuestionNow(state: GameRuntime) {
-  return (
-    state.stageIntroMs <= 0 &&
-    state.redeployMs <= 0 &&
-    state.stageElapsedMs >= STAGE_QUESTION_START_DELAY_MS
-  )
+  return state.stageIntroMs <= 0 && state.redeployMs <= 0
 }
 
 function enterQuestionPause(state: GameRuntime, commands: EngineCommand[]) {
@@ -127,6 +124,7 @@ function applyBossDamage(
   const strong = options?.strong ?? false
   const questionTotal = getQuestionGateCount()
   const hasPendingQuestions = state.questionGateIndex < questionTotal
+  const nextGateType = getNextQuestionGateType(state)
   const thresholdHp = state.questionTriggerPending ? state.questionTriggerHpFloor : getNextQuestionThresholdHp(state)
   const nextHp = state.boss.hp - damage
   const enrageThreshold = state.boss.maxHp * getBossEnrageThreshold(state)
@@ -155,7 +153,7 @@ function applyBossDamage(
     })
   }
 
-  if (hasPendingQuestions && (state.questionTriggerPending || nextHp <= thresholdHp)) {
+  if (hasPendingQuestions && nextGateType === 'hp' && (state.questionTriggerPending || nextHp <= thresholdHp)) {
     const gateFloor = state.questionTriggerPending ? state.questionTriggerHpFloor : thresholdHp
     const overflowDamage = Math.max(0, gateFloor - nextHp)
     state.boss.hp = Math.max(gateFloor, 1)
@@ -340,6 +338,14 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
   state.player.y = clamp(state.player.y, PLAYER_MIN_Y, PLAYER_MAX_Y)
 
   const calmWindowActive = state.stageIntroMs > 0 || state.redeployMs > 0
+  if (
+    !state.questionTriggerPending &&
+    getNextQuestionGateType(state) === 'time' &&
+    state.stageElapsedMs >= STAGE_QUESTION_START_DELAY_MS
+  ) {
+    state.questionTriggerPending = true
+    state.questionTriggerHpFloor = 0
+  }
 
   state.player.fireCooldownMs -= dtMs
   state.player.wingmanFireCooldownMs -= dtMs
@@ -553,7 +559,11 @@ export function applyQuestionResolution(
 
     if (carriedBossDamage > 0) {
       state.boss.hp = clamp(state.boss.hp - carriedBossDamage, 0, state.boss.maxHp)
-      if (state.questionGateIndex < getQuestionGateCount() && state.boss.hp <= getNextQuestionThresholdHp(state)) {
+      if (
+        getNextQuestionGateType(state) === 'hp' &&
+        state.questionGateIndex < getQuestionGateCount() &&
+        state.boss.hp <= getNextQuestionThresholdHp(state)
+      ) {
         state.questionTriggerPending = true
         state.questionTriggerHpFloor = getNextQuestionThresholdHp(state)
       }
@@ -578,7 +588,11 @@ export function applyQuestionResolution(
 
   if (carriedBossDamage > 0) {
     state.boss.hp = clamp(state.boss.hp - carriedBossDamage, 0, state.boss.maxHp)
-    if (state.questionGateIndex < getQuestionGateCount() && state.boss.hp <= getNextQuestionThresholdHp(state)) {
+    if (
+      getNextQuestionGateType(state) === 'hp' &&
+      state.questionGateIndex < getQuestionGateCount() &&
+      state.boss.hp <= getNextQuestionThresholdHp(state)
+    ) {
       state.questionTriggerPending = true
       state.questionTriggerHpFloor = getNextQuestionThresholdHp(state)
     }

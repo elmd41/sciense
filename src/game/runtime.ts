@@ -15,7 +15,8 @@ import {
   PLAYER_Y,
   STAGE_INTRO_MS,
   STAGE_QUESTION_COUNT,
-  STAGE_QUESTION_DAMAGE_GATES,
+  STAGE_QUESTION_HP_REMAINING_GATES,
+  STAGE_QUESTION_START_DELAY_MS,
 } from './config'
 import {
   createCombatFeedbackState,
@@ -344,22 +345,40 @@ export function getQuestionGateCount() {
   return STAGE_QUESTION_COUNT
 }
 
-export function getNextQuestionThresholdHp(state: GameRuntime): number {
-  const nextDamageGate = STAGE_QUESTION_DAMAGE_GATES[state.questionGateIndex]
-  if (nextDamageGate === undefined) {
-    return 0
-  }
-
-  return state.boss.maxHp * (1 - nextDamageGate)
-}
-
-export function getNextQuestionThresholdPercent(state: GameRuntime): number | null {
-  const nextDamageGate = STAGE_QUESTION_DAMAGE_GATES[state.questionGateIndex]
-  if (nextDamageGate === undefined) {
+export function getNextQuestionGateType(state: GameRuntime): 'time' | 'hp' | null {
+  if (state.questionGateIndex >= STAGE_QUESTION_COUNT) {
     return null
   }
 
-  return Math.round((1 - nextDamageGate) * 100)
+  return state.questionGateIndex === 0 ? 'time' : 'hp'
+}
+
+export function getNextQuestionThresholdHp(state: GameRuntime): number {
+  const hpGateIndex = state.questionGateIndex - 1
+  const nextRemainingHpGate = STAGE_QUESTION_HP_REMAINING_GATES[hpGateIndex]
+  if (nextRemainingHpGate === undefined) {
+    return 0
+  }
+
+  return state.boss.maxHp * nextRemainingHpGate
+}
+
+export function getNextQuestionThresholdPercent(state: GameRuntime): number | null {
+  const hpGateIndex = state.questionGateIndex - 1
+  const nextRemainingHpGate = STAGE_QUESTION_HP_REMAINING_GATES[hpGateIndex]
+  if (nextRemainingHpGate === undefined) {
+    return null
+  }
+
+  return Math.round(nextRemainingHpGate * 100)
+}
+
+export function getNextQuestionDelayRemainingMs(state: GameRuntime): number | null {
+  if (getNextQuestionGateType(state) !== 'time') {
+    return null
+  }
+
+  return Math.max(0, STAGE_QUESTION_START_DELAY_MS - state.stageElapsedMs)
 }
 
 export function getFallbackQuestionSeed(state: GameRuntime): KnowledgeWave | null {

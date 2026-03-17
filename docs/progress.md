@@ -418,3 +418,21 @@ pm run lint, and python -m compileall backend_py all pass.
   - visual captures:
     - `output/web-game/followup-fixes-20260317/wingman-follow.png`
     - `output/web-game/followup-fixes-20260317/result-lock.png`
+- Stage-question pacing was simplified again after combat-flow review:
+  - replaced the old cumulative damage-gate schedule with a fixed three-question rhythm per Boss
+  - gate 1 is now time-based only: first question opens after `STAGE_QUESTION_START_DELAY_MS = 10000`
+  - gate 2 and gate 3 now open at Boss remaining HP `70%` and `30%`
+  - `rendering/combat.ts` now shows a countdown for the first question (`首题 Ns`) instead of the previous percentage copy
+  - `render_game_to_text` now includes `questionState.nextTriggerType` and `nextDelayRemainingMs` so automated checks can tell whether the next gate is time- or HP-based
+- Re-verified after the pacing retune:
+  - `npm run lint`
+  - `npm run build`
+  - targeted Playwright validation: `output/web-game/question-flow-20260317/summary.json`
+    - after `5s`: still `mode: "battle"`, `nextTriggerType: "time"`, `nextDelayRemainingMs ≈ 4849`
+    - after `10.5s`: first question opens
+    - forcing a hit through `70%` remaining HP opens the second question
+    - forcing a hit through `30%` remaining HP opens the third question
+  - visual captures:
+    - `output/web-game/question-flow-20260317/first-question.png`
+    - `output/web-game/question-flow-20260317/question-70.png`
+    - `output/web-game/question-flow-20260317/question-30.png`

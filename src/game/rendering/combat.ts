@@ -8,7 +8,14 @@ import {
   getEffectiveProjectileCount,
   getEffectiveWingmanCount,
 } from '../playerBuild'
-import { getActiveStage, getAiStatusLabel, getNextQuestionThresholdPercent, type GameRuntime } from '../runtime'
+import {
+  getActiveStage,
+  getAiStatusLabel,
+  getNextQuestionDelayRemainingMs,
+  getNextQuestionGateType,
+  getNextQuestionThresholdPercent,
+  type GameRuntime,
+} from '../runtime'
 import {
   getBossThreatLabel,
   getForgeBlockedLaneXs,
@@ -1404,19 +1411,25 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   const stage = getActiveStage(state)
   const aiStatusLabel = getAiStatusLabel(state)
   const gateDisplayIndex = Math.min(state.questionGateIndex + 1, STAGE_QUESTION_COUNT)
+  const nextGateType = getNextQuestionGateType(state)
   const nextThresholdPercent = getNextQuestionThresholdPercent(state)
+  const nextDelayRemainingMs = getNextQuestionDelayRemainingMs(state)
   const effectiveProjectiles = getEffectiveProjectileCount(state.player.build, state.player.overdriveMs)
   const effectiveWingmen = getEffectiveWingmanCount(state.player.build, state.player.overdriveMs)
   const knowledgeWindowText =
     state.questionGateIndex >= STAGE_QUESTION_COUNT
       ? '终结窗口'
       : state.questionPaused
-        ? '知识门'
-        : state.questionTriggerPending
-          ? '即将答题'
-          : nextThresholdPercent === null
-            ? '终结窗口'
-            : `下次 ${nextThresholdPercent}%`
+          ? '知识门'
+          : state.questionTriggerPending
+            ? nextGateType === 'time'
+              ? '首题开启'
+              : '即将答题'
+            : nextGateType === 'time'
+              ? `首题 ${Math.ceil((nextDelayRemainingMs ?? 0) / 1000)}s`
+            : nextThresholdPercent === null
+              ? '终结窗口'
+              : `下次 ${nextThresholdPercent}%`
   const bossHealthPercent = Math.round((state.boss.hp / state.boss.maxHp) * 100)
   const bossHighlight = getHudHighlightProgress(state.feedback, 'boss')
   const hpHighlight = getInterpolatedHighlightValue(

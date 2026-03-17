@@ -4,6 +4,8 @@ import { getEffectiveProjectileCount, getEffectiveWingmanCount } from './playerB
 import {
   getActiveStage,
   getAiStatusLabel,
+  getNextQuestionDelayRemainingMs,
+  getNextQuestionGateType,
   getNextQuestionThresholdPercent,
   getQuestionGateCount,
   round,
@@ -48,6 +50,8 @@ export function buildTextState(state: GameRuntime, modal: ModalState | null = nu
       rewardSourceQuestionId: modal?.rewardSourceQuestionId ?? null,
       index: Math.min(state.questionGateIndex + 1, getQuestionGateCount()),
       pending: state.questionTriggerPending,
+      nextTriggerType: getNextQuestionGateType(state),
+      nextDelayRemainingMs: round(getNextQuestionDelayRemainingMs(state) ?? 0),
       nextThresholdPercent: getNextQuestionThresholdPercent(state),
       stageIntroMs: round(state.stageIntroMs),
       redeployMs: round(state.redeployMs),
