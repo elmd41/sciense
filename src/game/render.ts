@@ -11,6 +11,7 @@ import {
 } from './rendering/combat'
 import { getCameraOffset } from './feedback'
 import { drawMenu } from './rendering/menu'
+import { drawBossDialogue } from './rendering/bossDialogue'
 import {
   drawBanner,
   drawFinale,
@@ -81,6 +82,9 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   if (state.scene === 'battle' && state.stageIntroMs <= 0) {
     drawHud(ctx, state)
     drawBanner(ctx, state)
+  }
+  if (state.scene === 'battle' || state.scene === 'question') {
+    drawBossDialogue(ctx, state)
   }
   drawStageIntro(ctx, state)
   if (state.scene === 'question') {

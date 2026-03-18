@@ -31,6 +31,8 @@ import {
 
 export type Scene = 'menu' | 'battle' | 'question' | 'stage-clear' | 'game-over' | 'finale'
 export type SignalMode = 'live' | 'fallback'
+export type BossPhase = 'base' | 'desperation'
+export type BossDialogueKind = 'intro' | 'phase-break'
 export type BossTelegraphKind =
   | 'sentinel-lock'
   | 'sentinel-scissors'
@@ -42,6 +44,7 @@ export type BossTelegraphKind =
   | 'titan-pincer'
   | 'titan-array'
   | null
+export type BossPattern = Exclude<BossTelegraphKind, null>
 
 export interface Star {
   x: number
@@ -83,7 +86,7 @@ export interface BossState {
   r: number
   hp: number
   maxHp: number
-  enraged: boolean
+  phase: BossPhase
   attackCycle: number
   dir: number
   fireCooldownMs: number
@@ -93,6 +96,22 @@ export interface BossState {
   telegraphTotalMs: number
   telegraphTargetX: number | null
   telegraphTargetY: number | null
+  phasePauseMs: number
+  pendingPhaseBreak: BossPhase | null
+  phaseOverflowDamage: number
+  patternBag: BossPattern[]
+  lastPattern: BossPattern | null
+  openingTauntPlayed: boolean
+}
+
+export interface BossDialogueState {
+  text: string
+  visible: boolean
+  ttlMs: number
+  maxTtlMs: number
+  anchorX: number
+  anchorY: number
+  kind: BossDialogueKind | null
 }
 
 export interface Bullet {
@@ -183,6 +202,7 @@ export interface GameRuntime {
   cameraShakeMs: number
   cameraShakePower: number
   feedback: CombatFeedbackState
+  bossDialogue: BossDialogueState
   tts: GameTtsConfig
 }
 
@@ -238,7 +258,7 @@ export function createBoss(stage: BossStage): BossState {
     r: 108,
     hp: scaledHp,
     maxHp: scaledHp,
-    enraged: false,
+    phase: 'base',
     attackCycle: 0,
     dir: 1,
     fireCooldownMs: 900,
@@ -248,6 +268,24 @@ export function createBoss(stage: BossStage): BossState {
     telegraphTotalMs: 0,
     telegraphTargetX: null,
     telegraphTargetY: null,
+    phasePauseMs: 0,
+    pendingPhaseBreak: null,
+    phaseOverflowDamage: 0,
+    patternBag: [],
+    lastPattern: null,
+    openingTauntPlayed: false,
+  }
+}
+
+export function createBossDialogueState(): BossDialogueState {
+  return {
+    text: '',
+    visible: false,
+    ttlMs: 0,
+    maxTtlMs: 0,
+    anchorX: GAME_WIDTH / 2,
+    anchorY: 160,
+    kind: null,
   }
 }
 
@@ -308,6 +346,7 @@ export function createRuntime(): GameRuntime {
     cameraShakeMs: 0,
     cameraShakePower: 0,
     feedback: createCombatFeedbackState(),
+    bossDialogue: createBossDialogueState(),
     tts: {
       mode: 'browser',
       enabled: false,
@@ -484,6 +523,7 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
   state.cameraShakeMs = 0
   state.cameraShakePower = 0
   state.feedback = createCombatFeedbackState()
+  state.bossDialogue = createBossDialogueState()
   state.player.x = GAME_WIDTH / 2
   state.player.targetX = GAME_WIDTH / 2
   state.player.y = clamp(PLAYER_Y, PLAYER_MIN_Y, PLAYER_MAX_Y)

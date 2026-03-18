@@ -3,15 +3,14 @@ import {
   clamp,
   getActiveStage,
   lerp,
-  type BossTelegraphKind,
+  type BossPattern,
   type GameRuntime,
 } from './runtime'
 import { GAME_HEIGHT } from './config'
+import { getBossPhaseLabel, isBossDesperate } from './bossPhase'
 
 const FORGE_LANES = [280, 540, 800, 1060, 1320] as const
 const TITAN_LANES = [220, 410, 600, 800, 1000, 1190, 1380] as const
-
-type LiveBossPattern = Exclude<BossTelegraphKind, null>
 
 function pushBossBullet(
   state: GameRuntime,
@@ -115,38 +114,64 @@ function getClosestLaneIndex(x: number, lanes: readonly number[]) {
   return closestIndex
 }
 
-function getSentinelPatternCycle(state: GameRuntime): readonly LiveBossPattern[] {
-  return isBossEnraged(state)
-    ? ['sentinel-scissors', 'sentinel-lock', 'sentinel-drop', 'sentinel-lock']
-    : ['sentinel-lock', 'sentinel-scissors', 'sentinel-drop']
+function shufflePatternBag(patterns: readonly BossPattern[]) {
+  const bag = patterns.slice()
+  for (let index = bag.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1))
+    const current = bag[index]
+    bag[index] = bag[swapIndex]
+    bag[swapIndex] = current
+  }
+  return bag
 }
 
-function getForgePatternCycle(state: GameRuntime): readonly LiveBossPattern[] {
-  return isBossEnraged(state)
-    ? ['forge-columns', 'forge-fan', 'forge-barrage', 'forge-columns']
-    : ['forge-fan', 'forge-columns', 'forge-barrage']
-}
+function getBossPatternPool(state: GameRuntime): readonly BossPattern[] {
+  if (state.stageIndex === 0) {
+    return isBossDesperate(state)
+      ? ['sentinel-lock', 'sentinel-drop', 'sentinel-scissors', 'sentinel-lock', 'sentinel-drop']
+      : ['sentinel-lock', 'sentinel-scissors', 'sentinel-drop']
+  }
 
-function getTitanPatternCycle(state: GameRuntime): readonly LiveBossPattern[] {
-  return isBossEnraged(state)
-    ? ['titan-grid', 'titan-pincer', 'titan-array', 'titan-pincer']
+  if (state.stageIndex === 1) {
+    return isBossDesperate(state)
+      ? ['forge-columns', 'forge-barrage', 'forge-fan', 'forge-columns', 'forge-barrage']
+      : ['forge-fan', 'forge-columns', 'forge-barrage']
+  }
+
+  return isBossDesperate(state)
+    ? ['titan-grid', 'titan-array', 'titan-pincer', 'titan-grid', 'titan-pincer']
     : ['titan-grid', 'titan-pincer', 'titan-array']
 }
 
-function getNextBossPattern(state: GameRuntime): LiveBossPattern {
-  const cycle =
-    state.stageIndex === 0
-      ? getSentinelPatternCycle(state)
-      : state.stageIndex === 1
-        ? getForgePatternCycle(state)
-        : getTitanPatternCycle(state)
+function refillPatternBag(state: GameRuntime) {
+  const bag = shufflePatternBag(getBossPatternPool(state))
+  if (bag.length > 1 && state.boss.lastPattern && bag[0] === state.boss.lastPattern) {
+    const nextIndex = bag.findIndex((pattern) => pattern !== state.boss.lastPattern)
+    if (nextIndex > 0) {
+      const current = bag[0]
+      bag[0] = bag[nextIndex]
+      bag[nextIndex] = current
+    }
+  }
 
-  return cycle[state.boss.attackCycle % cycle.length]
+  state.boss.patternBag = bag
+}
+
+function takeNextBossPattern(state: GameRuntime): BossPattern {
+  if (state.boss.patternBag.length === 0) {
+    refillPatternBag(state)
+  }
+
+  const pattern =
+    state.boss.patternBag.shift()
+    ?? (state.stageIndex === 0 ? 'sentinel-lock' : state.stageIndex === 1 ? 'forge-fan' : 'titan-grid')
+  state.boss.lastPattern = pattern
+  return pattern
 }
 
 function getForgeOpenLaneIndexes(state: GameRuntime) {
   const anchorIndex = getClosestLaneIndex(state.player.x, FORGE_LANES)
-  if (isBossEnraged(state)) {
+  if (isBossDesperate(state)) {
     return [anchorIndex]
   }
 
@@ -164,7 +189,7 @@ export function getForgeBlockedLaneXs(state: GameRuntime) {
 }
 
 function getTitanBlockedLaneIndexes(state: GameRuntime) {
-  const patterns = isBossEnraged(state)
+  const patterns = isBossDesperate(state)
     ? [
         [0, 2, 3, 5, 6],
         [0, 1, 3, 5, 6],
@@ -186,27 +211,12 @@ export function getTitanBlockedLaneXs(state: GameRuntime) {
   return TITAN_LANES.filter((_, index) => blockedIndexes.includes(index))
 }
 
-export function isBossEnraged(state: GameRuntime) {
-  return state.boss.enraged
-}
-
-export function getBossEnrageThreshold(state: GameRuntime) {
-  if (state.stageIndex === 0) {
-    return 0.45
-  }
-  if (state.stageIndex === 1) {
-    return 0.52
-  }
-  return 0.62
-}
-
 function spawnSentinelLockPattern(state: GameRuntime) {
+  const desperate = isBossDesperate(state)
   const targetX = state.boss.telegraphTargetX ?? state.player.x
   const targetY = state.boss.telegraphTargetY ?? state.player.y - 18
   const aimedAngle = Math.atan2(targetY - state.boss.y, targetX - state.boss.x)
-  const offsets = isBossEnraged(state)
-    ? [-0.32, -0.16, 0, 0.16, 0.32]
-    : [-0.22, 0, 0.22]
+  const offsets = desperate ? [-0.32, -0.16, 0, 0.16, 0.32] : [-0.22, 0, 0.22]
 
   offsets.forEach((offset) => {
     pushBossBullet(
@@ -227,21 +237,23 @@ function spawnSentinelLockPattern(state: GameRuntime) {
         state.boss.y + 24,
         targetX,
         targetY,
-        22,
+        desperate ? 26 : 22,
         '#61f3ff',
-        120,
+        desperate ? 160 : 120,
         1,
       )
     }
   })
 
-  if (isBossEnraged(state)) {
+  if (desperate) {
     pushBossBullet(state, state.boss.x - 82, state.boss.y + 6, aimedAngle - 0.08, 360, 1, 9, 'saw')
     pushBossBullet(state, state.boss.x + 82, state.boss.y + 6, aimedAngle + 0.08, 360, 1, 9, 'saw')
+    pushBossBullet(state, state.boss.x, state.boss.y + 2, aimedAngle, 390, 2, 12, 'slug')
   }
 }
 
 function spawnSentinelScissorsPattern(state: GameRuntime) {
+  const desperate = isBossDesperate(state)
   const leftOriginX = state.boss.x - 92
   const rightOriginX = state.boss.x + 92
   const slashOffsets = [-0.46, -0.26, -0.08]
@@ -257,7 +269,7 @@ function spawnSentinelScissorsPattern(state: GameRuntime) {
   pushBeamHazard(state, leftOriginX, state.boss.y + 12, rightImpactX, lowerY, 18, '#61f3ff', 180, 1)
   pushBeamHazard(state, rightOriginX, state.boss.y + 12, leftImpactX, lowerY, 18, '#61f3ff', 180, 1)
 
-  if (isBossEnraged(state)) {
+  if (desperate) {
     pushStraightBossBullet(state, state.boss.x, state.boss.y + 28, 340, 2, 13, 'slug')
     pushBeamHazard(
       state,
@@ -285,6 +297,7 @@ function spawnSentinelScissorsPattern(state: GameRuntime) {
 }
 
 function spawnSentinelDropPattern(state: GameRuntime) {
+  const desperate = isBossDesperate(state)
   const podXs = [state.boss.x - 112, state.boss.x + 112]
 
   podXs.forEach((x) => {
@@ -299,18 +312,21 @@ function spawnSentinelDropPattern(state: GameRuntime) {
       9,
       'saw',
     )
-    pushColumnHazard(state, x, 38, state.boss.y + 24, GAME_HEIGHT - 86, '#61f3ff', 220, 1)
+    pushColumnHazard(state, x, desperate ? 52 : 38, state.boss.y + 24, GAME_HEIGHT - 86, '#61f3ff', 220, 1)
   })
 
-  if (isBossEnraged(state)) {
+  if (desperate) {
     ;[-56, 0, 56].forEach((offset) => {
       pushStraightBossBullet(state, state.boss.x + offset, state.boss.y + 30, 320, 2, 12, 'slug')
     })
+    pushBossBullet(state, state.boss.x - 146, state.boss.y + 10, Math.PI / 2 + 0.34, 310, 1, 10, 'saw')
+    pushBossBullet(state, state.boss.x + 146, state.boss.y + 10, Math.PI / 2 - 0.34, 310, 1, 10, 'saw')
   }
 }
 
 function spawnForgeFanPattern(state: GameRuntime) {
-  const offsets = isBossEnraged(state)
+  const desperate = isBossDesperate(state)
+  const offsets = desperate
     ? [-0.82, -0.56, -0.36, -0.14, 0.14, 0.36, 0.56, 0.82]
     : [-0.68, -0.42, -0.18, 0.18, 0.42, 0.68]
   const impactY = GAME_HEIGHT - 154
@@ -325,19 +341,22 @@ function spawnForgeFanPattern(state: GameRuntime) {
   pushBeamHazard(state, state.boss.x, state.boss.y + 18, state.boss.x, impactY + 14, 18, '#ffc16b', 180, 1)
   pushBeamHazard(state, state.boss.x + 78, state.boss.y + 14, state.boss.x + 180, impactY, 18, '#ffc16b', 200, 1)
 
-  if (isBossEnraged(state)) {
+  if (desperate) {
     pushStraightBossBullet(state, state.boss.x, state.boss.y + 28, 320, 2, 14, 'slug')
+    pushBossBullet(state, state.boss.x - 48, state.boss.y + 18, Math.PI / 2 - 0.08, 280, 1, 10, 'ember')
+    pushBossBullet(state, state.boss.x + 48, state.boss.y + 18, Math.PI / 2 + 0.08, 280, 1, 10, 'ember')
   }
 }
 
 function spawnForgeColumnsPattern(state: GameRuntime) {
+  const desperate = isBossDesperate(state)
   const blockedLanes = getForgeBlockedLaneXs(state)
 
   blockedLanes.forEach((laneX) => {
     pushStraightBossBullet(state, laneX, state.boss.y + 36, 255, 2, 15, 'slug')
-    pushColumnHazard(state, laneX, 56, state.boss.y + 28, GAME_HEIGHT - 88, '#ffc16b', 260, 1)
+    pushColumnHazard(state, laneX, desperate ? 60 : 56, state.boss.y + 28, GAME_HEIGHT - 88, '#ffc16b', 260, 1)
 
-    if (isBossEnraged(state)) {
+    if (desperate) {
       pushBossBullet(
         state,
         laneX,
@@ -353,6 +372,7 @@ function spawnForgeColumnsPattern(state: GameRuntime) {
 }
 
 function spawnForgeBarragePattern(state: GameRuntime) {
+  const desperate = isBossDesperate(state)
   const leftOffsets = [-0.52, -0.34, -0.16, 0.02]
   const rightOffsets = [0.52, 0.34, 0.16, -0.02]
 
@@ -364,12 +384,14 @@ function spawnForgeBarragePattern(state: GameRuntime) {
     pushBossBullet(state, state.boss.x + 108, state.boss.y + 6, Math.PI / 2 + offset, 230 + index * 24, 1, 11, 'ember')
   })
 
-  if (isBossEnraged(state)) {
+  if (desperate) {
     pushStraightBossBullet(state, state.boss.x, state.boss.y + 30, 300, 2, 14, 'slug')
+    pushBeamHazard(state, state.boss.x, state.boss.y + 26, state.boss.x, GAME_HEIGHT - 130, 14, '#ffd27d', 170, 1)
   }
 }
 
 function spawnTitanGridPattern(state: GameRuntime) {
+  const desperate = isBossDesperate(state)
   const blockedLanes = getTitanBlockedLaneXs(state)
 
   blockedLanes.forEach((laneX) => {
@@ -377,14 +399,16 @@ function spawnTitanGridPattern(state: GameRuntime) {
     pushColumnHazard(state, laneX, 42, state.boss.y - 12, GAME_HEIGHT - 82, '#9bfec9', 280, 1)
   })
 
-  if (isBossEnraged(state)) {
+  if (desperate) {
     const aimedAngle = Math.atan2(state.player.y - state.boss.y, state.player.x - state.boss.x)
     pushBossBullet(state, state.boss.x - 82, state.boss.y + 4, aimedAngle - 0.12, 340, 2, 12, 'grid')
     pushBossBullet(state, state.boss.x + 82, state.boss.y + 4, aimedAngle + 0.12, 340, 2, 12, 'grid')
+    pushStraightBossBullet(state, state.boss.x, state.boss.y + 24, 330, 2, 13, 'slug')
   }
 }
 
 function spawnTitanPincerPattern(state: GameRuntime) {
+  const desperate = isBossDesperate(state)
   const targetX = clamp(state.boss.telegraphTargetX ?? state.player.x, 280, 1320)
   const targetY = clamp(state.boss.telegraphTargetY ?? (state.player.y - 18), 320, GAME_HEIGHT - 220)
   const pinchLeftX = clamp(targetX - 96, 170, 1430)
@@ -397,6 +421,7 @@ function spawnTitanPincerPattern(state: GameRuntime) {
   const leftAngle = Math.atan2(pinchY - (state.boss.y + 8), pinchLeftX - leftOriginX)
   const rightAngle = Math.atan2(pinchY - (state.boss.y + 8), pinchRightX - rightOriginX)
   const angleSpread = [-0.16, 0, 0.16]
+  const columnWidth = desperate ? 38 : 30
 
   angleSpread.forEach((offset, index) => {
     pushBossBullet(state, leftOriginX, state.boss.y + 8, leftAngle + offset, 280 + index * 24, 1, 10, 'grid')
@@ -408,8 +433,8 @@ function spawnTitanPincerPattern(state: GameRuntime) {
 
   pushBeamHazard(state, leftOriginX, state.boss.y + 10, pinchLeftX, pinchY, 16, '#9bfec9', 190, 1)
   pushBeamHazard(state, rightOriginX, state.boss.y + 10, pinchRightX, pinchY, 16, '#9bfec9', 190, 1)
-  pushColumnHazard(state, pinchLeftX, 30, state.boss.y + 18, GAME_HEIGHT - 104, '#9bfec9', 210, 1)
-  pushColumnHazard(state, pinchRightX, 30, state.boss.y + 18, GAME_HEIGHT - 104, '#9bfec9', 210, 1)
+  pushColumnHazard(state, pinchLeftX, columnWidth, state.boss.y + 18, GAME_HEIGHT - 104, '#9bfec9', 210, 1)
+  pushColumnHazard(state, pinchRightX, columnWidth, state.boss.y + 18, GAME_HEIGHT - 104, '#9bfec9', 210, 1)
   pushBossBullet(
     state,
     state.boss.x - 30,
@@ -431,13 +456,14 @@ function spawnTitanPincerPattern(state: GameRuntime) {
     'grid',
   )
 
-  if (isBossEnraged(state)) {
+  if (desperate) {
     const aimedAngle = Math.atan2(targetY - state.boss.y, targetX - state.boss.x)
     pushBossBullet(state, state.boss.x, state.boss.y + 10, aimedAngle, 360, 2, 12, 'slug')
   }
 }
 
 function spawnTitanArrayPattern(state: GameRuntime) {
+  const desperate = isBossDesperate(state)
   const emitters = [state.boss.x - 150, state.boss.x, state.boss.x + 150]
 
   emitters.forEach((emitterX, index) => {
@@ -450,7 +476,7 @@ function spawnTitanArrayPattern(state: GameRuntime) {
       GAME_HEIGHT - 90,
       '#9bfec9',
       300,
-      index === 1 ? 1 : 1,
+      1,
     )
 
     if (index !== 1) {
@@ -467,40 +493,51 @@ function spawnTitanArrayPattern(state: GameRuntime) {
     }
   })
 
-  if (isBossEnraged(state)) {
+  if (desperate) {
     ;[-280, 280].forEach((offset) => {
       pushStraightBossBullet(state, state.boss.x + offset, state.boss.y + 30, 310, 2, 12, 'grid')
     })
+    pushBossBullet(state, state.boss.x - 150, state.boss.y + 16, Math.PI / 2 - 0.08, 300, 1, 10, 'grid')
+    pushBossBullet(state, state.boss.x + 150, state.boss.y + 16, Math.PI / 2 + 0.08, 300, 1, 10, 'grid')
   }
+}
+
+function getQuestionWindowTelegraphBonus(state: GameRuntime, baseMs: number) {
+  return state.stageIndex === 0 && state.questionGateIndex === 0 ? baseMs : 0
 }
 
 export function getBossTelegraphDuration(state: GameRuntime) {
-  switch (state.boss.telegraphKind) {
-    case 'sentinel-lock':
-      return (isBossEnraged(state) ? 560 : 720) + (state.questionGateIndex === 0 ? 140 : 0)
-    case 'sentinel-scissors':
-      return (isBossEnraged(state) ? 520 : 640) + (state.questionGateIndex === 0 ? 120 : 0)
-    case 'sentinel-drop':
-      return (isBossEnraged(state) ? 480 : 580) + (state.questionGateIndex === 0 ? 120 : 0)
-    case 'forge-fan':
-      return isBossEnraged(state) ? 560 : 720
-    case 'forge-columns':
-      return isBossEnraged(state) ? 700 : 860
-    case 'forge-barrage':
-      return isBossEnraged(state) ? 600 : 760
-    case 'titan-grid':
-      return isBossEnraged(state) ? 740 : 920
-    case 'titan-pincer':
-      return isBossEnraged(state) ? 620 : 760
-    case 'titan-array':
-      return isBossEnraged(state) ? 680 : 820
-    default:
-      return 600
-  }
+  const desperateMultiplier = isBossDesperate(state) ? 0.85 : 1
+  const baseDuration = (() => {
+    switch (state.boss.telegraphKind) {
+      case 'sentinel-lock':
+        return 720 + getQuestionWindowTelegraphBonus(state, 140)
+      case 'sentinel-scissors':
+        return 640 + getQuestionWindowTelegraphBonus(state, 120)
+      case 'sentinel-drop':
+        return 580 + getQuestionWindowTelegraphBonus(state, 120)
+      case 'forge-fan':
+        return 720
+      case 'forge-columns':
+        return 860
+      case 'forge-barrage':
+        return 760
+      case 'titan-grid':
+        return 920
+      case 'titan-pincer':
+        return 760
+      case 'titan-array':
+        return 820
+      default:
+        return 600
+    }
+  })()
+
+  return Math.round(baseDuration * desperateMultiplier)
 }
 
 export function beginBossAttack(state: GameRuntime) {
-  state.boss.telegraphKind = getNextBossPattern(state)
+  state.boss.telegraphKind = takeNextBossPattern(state)
   const snapshotTarget =
     state.boss.telegraphKind === 'sentinel-lock' || state.boss.telegraphKind === 'titan-pincer'
       ? { x: state.player.x, y: state.player.y - 16 }
@@ -510,12 +547,15 @@ export function beginBossAttack(state: GameRuntime) {
   const duration = getBossTelegraphDuration(state)
   state.boss.telegraphMs = duration
   state.boss.telegraphTotalMs = duration
-  addPulse(state, state.boss.x, state.boss.y + 18, getActiveStage(state).accent, 56)
+  addPulse(state, state.boss.x, state.boss.y + 18, getActiveStage(state).accent, isBossDesperate(state) ? 68 : 56)
 }
 
 export function updateBossMovement(state: GameRuntime, dt: number) {
+  const speedMultiplier = isBossDesperate(state) ? 1.2 : 1
+  const bobMultiplier = isBossDesperate(state) ? 1.2 : 1
+
   if (state.stageIndex === 0) {
-    const speed = isBossEnraged(state) ? 148 : 96
+    const speed = 96 * speedMultiplier
     const focusTargetX =
       state.boss.telegraphKind === 'sentinel-lock'
         ? clamp(state.boss.telegraphTargetX ?? state.player.x, 260, 1340)
@@ -535,7 +575,7 @@ export function updateBossMovement(state: GameRuntime, dt: number) {
 
     state.boss.y = lerp(
       state.boss.y,
-      176 + Math.sin(state.clockMs / (isBossEnraged(state) ? 420 : 680)) * (isBossEnraged(state) ? 26 : 12),
+      176 + Math.sin(state.clockMs / (isBossDesperate(state) ? 420 : 680)) * 12 * bobMultiplier,
       0.1,
     )
     return
@@ -549,12 +589,12 @@ export function updateBossMovement(state: GameRuntime, dt: number) {
       return
     }
 
-    state.boss.x += state.boss.dir * (isBossEnraged(state) ? 176 : 138) * dt
+    state.boss.x += state.boss.dir * 138 * speedMultiplier * dt
     if (state.boss.x < 220 || state.boss.x > 1380) {
       state.boss.dir *= -1
       state.boss.x = clamp(state.boss.x, 220, 1380)
     }
-    state.boss.y = 176 + Math.sin(state.clockMs / (isBossEnraged(state) ? 300 : 440)) * (isBossEnraged(state) ? 48 : 34)
+    state.boss.y = 176 + Math.sin(state.clockMs / (isBossDesperate(state) ? 300 : 440)) * 34 * bobMultiplier
     return
   }
 
@@ -571,54 +611,58 @@ export function updateBossMovement(state: GameRuntime, dt: number) {
     return
   }
 
-  const targetX = 800 + Math.sin(state.clockMs / (isBossEnraged(state) ? 520 : 780)) * (isBossEnraged(state) ? 320 : 260)
-  const targetY = 172 + Math.cos(state.clockMs / (isBossEnraged(state) ? 300 : 420)) * (isBossEnraged(state) ? 58 : 42)
-  state.boss.x = lerp(state.boss.x, targetX, isBossEnraged(state) ? 0.08 : 0.055)
-  state.boss.y = lerp(state.boss.y, targetY, isBossEnraged(state) ? 0.11 : 0.08)
+  const targetX = 800 + Math.sin(state.clockMs / (isBossDesperate(state) ? 520 : 780)) * 260 * bobMultiplier
+  const targetY = 172 + Math.cos(state.clockMs / (isBossDesperate(state) ? 300 : 420)) * 42 * bobMultiplier
+  state.boss.x = lerp(state.boss.x, targetX, isBossDesperate(state) ? 0.08 : 0.055)
+  state.boss.y = lerp(state.boss.y, targetY, isBossDesperate(state) ? 0.11 : 0.08)
 }
 
 export function getBossFireCooldown(state: GameRuntime) {
   if (state.stageIndex === 0) {
-    const baseCooldown = isBossEnraged(state) ? 700 : 940
-    return baseCooldown + (state.questionGateIndex === 0 ? 260 : 0)
+    const baseCooldown = 940 * (isBossDesperate(state) ? 0.8 : 1)
+    return Math.round(baseCooldown + (state.questionGateIndex === 0 ? 260 : 0))
   }
 
   if (state.stageIndex === 1) {
-    return isBossEnraged(state) ? 640 : 840
+    return Math.round(840 * (isBossDesperate(state) ? 0.8 : 1))
   }
 
-  return isBossEnraged(state) ? 560 : 760
+  return Math.round(760 * (isBossDesperate(state) ? 0.8 : 1))
 }
 
 export function getBossThreatLabel(state: GameRuntime) {
-  switch (state.boss.telegraphKind) {
-    case 'sentinel-lock':
-      return '猎隼锁定贯穿'
-    case 'sentinel-scissors':
-      return '猎隼交叉切轨'
-    case 'sentinel-drop':
-      return '猎隼下压封线'
-    case 'forge-fan':
-      return '重锤熔流扇压'
-    case 'forge-columns':
-      return '重锤柱列坠压'
-    case 'forge-barrage':
-      return '重锤双臂灼射'
-    case 'titan-grid':
-      return '中枢矩阵封锁'
-    case 'titan-pincer':
-      return '中枢夹击闭合'
-    case 'titan-array':
-      return '中枢主阵列齐射'
-    default:
-      return state.stageIndex === 0 ? '猎隼机动' : state.stageIndex === 1 ? '重锤校准' : '中枢布控'
-  }
+  const baseLabel = (() => {
+    switch (state.boss.telegraphKind) {
+      case 'sentinel-lock':
+        return '猎隼锁定贯穿'
+      case 'sentinel-scissors':
+        return '猎隼交叉切轨'
+      case 'sentinel-drop':
+        return '猎隼下压封线'
+      case 'forge-fan':
+        return '重锤熔流扇压'
+      case 'forge-columns':
+        return '重锤柱列坠压'
+      case 'forge-barrage':
+        return '重锤双臂灼射'
+      case 'titan-grid':
+        return '中枢矩阵封锁'
+      case 'titan-pincer':
+        return '中枢夹击闭合'
+      case 'titan-array':
+        return '中枢主阵列齐射'
+      default:
+        return state.stageIndex === 0 ? '猎隼机动' : state.stageIndex === 1 ? '重锤校准' : '中枢布控'
+    }
+  })()
+
+  return isBossDesperate(state) ? `${baseLabel} · ${getBossPhaseLabel(state)}` : baseLabel
 }
 
 export function spawnBossPattern(state: GameRuntime) {
   const stage = getActiveStage(state)
-  const pattern = state.boss.telegraphKind ?? getNextBossPattern(state)
-  addPulse(state, state.boss.x, state.boss.y, stage.accent, 78)
+  const pattern = state.boss.telegraphKind ?? takeNextBossPattern(state)
+  addPulse(state, state.boss.x, state.boss.y, stage.accent, isBossDesperate(state) ? 94 : 78)
 
   switch (pattern) {
     case 'sentinel-lock':

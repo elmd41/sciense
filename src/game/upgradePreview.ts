@@ -76,6 +76,11 @@ export function createUpgradePreviewScene(cardId: UpgradeCardId): UpgradePreview
   runtime.bannerTimerMs = 0
   runtime.hudMessage.ttlMs = 0
   runtime.redeployMs = 0
+  runtime.bossDialogue.visible = false
+  runtime.bossDialogue.text = ''
+  runtime.bossDialogue.ttlMs = 0
+  runtime.bossDialogue.maxTtlMs = 0
+  runtime.bossDialogue.kind = null
 
   return {
     cardId,
@@ -133,6 +138,11 @@ function resetPreviewRuntime(scene: UpgradePreviewScene, elapsedMs: number) {
   runtime.impactFlashColor = '#61f3ff'
   runtime.cameraShakeMs = 0
   runtime.cameraShakePower = 0
+  runtime.bossDialogue.visible = false
+  runtime.bossDialogue.text = ''
+  runtime.bossDialogue.ttlMs = 0
+  runtime.bossDialogue.maxTtlMs = 0
+  runtime.bossDialogue.kind = null
 
   animateStars(runtime.stars, scene.baseStars, elapsedMs)
 
@@ -159,7 +169,7 @@ function resetPreviewRuntime(scene: UpgradePreviewScene, elapsedMs: number) {
   runtime.boss.y = 198
   runtime.boss.hp = scene.baseBossMaxHp
   runtime.boss.maxHp = scene.baseBossMaxHp
-  runtime.boss.enraged = false
+  runtime.boss.phase = 'base'
   runtime.boss.attackCycle = 0
   runtime.boss.dir = 1
   runtime.boss.fireCooldownMs = 999999
@@ -169,6 +179,12 @@ function resetPreviewRuntime(scene: UpgradePreviewScene, elapsedMs: number) {
   runtime.boss.telegraphTotalMs = 0
   runtime.boss.telegraphTargetX = null
   runtime.boss.telegraphTargetY = null
+  runtime.boss.phasePauseMs = 0
+  runtime.boss.pendingPhaseBreak = null
+  runtime.boss.phaseOverflowDamage = 0
+  runtime.boss.patternBag = []
+  runtime.boss.lastPattern = null
+  runtime.boss.openingTauntPlayed = true
 }
 
 function animateStars(targetStars: Star[], baseStars: Star[], elapsedMs: number) {

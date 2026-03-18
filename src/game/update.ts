@@ -12,11 +12,19 @@ import {
 } from './battleFeedback'
 import {
   beginBossAttack,
-  getBossEnrageThreshold,
   getBossFireCooldown,
   spawnBossPattern,
   updateBossMovement,
 } from './bossPatterns'
+import {
+  applyBossPhaseOverflow,
+  collectBossPhaseOverflowDamage,
+  getBossDesperationThreshold,
+  isBossActionLocked,
+  maybeStartOpeningTaunt,
+  queueBossDesperation,
+  resetBossDialogue,
+} from './bossPhase'
 import {
   COMBAT_REDEPLOY_MS,
   GAME_HEIGHT,
@@ -63,7 +71,13 @@ function beginCombatRedeploy(state: GameRuntime, durationMs = COMBAT_REDEPLOY_MS
 }
 
 function canOpenStageQuestionNow(state: GameRuntime) {
-  return state.stageIntroMs <= 0 && state.redeployMs <= 0
+  return (
+    state.stageIntroMs <= 0 &&
+    state.redeployMs <= 0 &&
+    state.boss.phasePauseMs <= 0 &&
+    !state.bossDialogue.visible &&
+    state.boss.pendingPhaseBreak === null
+  )
 }
 
 function enterQuestionPause(state: GameRuntime, commands: EngineCommand[]) {
@@ -88,6 +102,7 @@ function enterQuestionPause(state: GameRuntime, commands: EngineCommand[]) {
   state.wingmanBeams = []
   state.bossHazards = []
   clearCombatFeedback(state.feedback)
+  resetBossDialogue(state)
 
   pushHudMessage(state, '知识门开启，答对后可选 1 张强化卡。', 'analytical', 4200)
   commands.push({ type: 'request-question', seed, reason: 'stage' })
@@ -100,12 +115,50 @@ function clearStage(state: GameRuntime, commands: EngineCommand[]) {
   state.score += 140 + state.stageIndex * 40
   state.session.score = state.score
   clearCombatFeedback(state.feedback)
+  resetBossDialogue(state)
   state.stageBanner = `${getActiveStage(state).bossName} 已瓦解`
   state.bannerTimerMs = 2400
   pushHudMessage(state, '战区清空，进入下一阶段。', 'delighted', 4200)
   addPulse(state, state.boss.x, state.boss.y, '#ffc16b', 96)
   triggerImpactEffect(state, '#ffc16b', 260, 260, 14)
   commands.push({ type: 'stage-cleared' })
+}
+
+function applyCarriedBossDamage(state: GameRuntime, damage: number) {
+  if (damage <= 0 || state.boss.hp <= 0) {
+    return
+  }
+
+  const questionTotal = getQuestionGateCount()
+  const hasPendingQuestions = state.questionGateIndex < questionTotal
+  const nextGateType = getNextQuestionGateType(state)
+  const thresholdHp = getNextQuestionThresholdHp(state)
+  const nextHp = state.boss.hp - damage
+
+  if (hasPendingQuestions && nextGateType === 'hp' && nextHp <= thresholdHp) {
+    const overflowDamage = Math.max(0, thresholdHp - nextHp)
+    state.boss.hp = Math.max(thresholdHp, 1)
+    state.questionTriggerPending = true
+    state.questionTriggerHpFloor = thresholdHp
+    state.questionOverflowDamage += overflowDamage
+    return
+  }
+
+  const desperationThreshold = state.boss.maxHp * getBossDesperationThreshold(state)
+  if (state.boss.phase === 'base' && state.boss.pendingPhaseBreak === null && nextHp <= desperationThreshold) {
+    const overflowDamage = Math.max(0, desperationThreshold - nextHp)
+    state.boss.hp = Math.max(desperationThreshold, 1)
+    state.boss.hitFlashMs = 140
+    queueBossDesperation(state, overflowDamage)
+    return
+  }
+
+  if (state.boss.pendingPhaseBreak === 'desperation') {
+    state.boss.phaseOverflowDamage += damage
+    return
+  }
+
+  state.boss.hp = clamp(nextHp, 0, state.boss.maxHp)
 }
 
 function applyBossDamage(
@@ -127,7 +180,7 @@ function applyBossDamage(
   const nextGateType = getNextQuestionGateType(state)
   const thresholdHp = state.questionTriggerPending ? state.questionTriggerHpFloor : getNextQuestionThresholdHp(state)
   const nextHp = state.boss.hp - damage
-  const enrageThreshold = state.boss.maxHp * getBossEnrageThreshold(state)
+  const desperationThreshold = state.boss.maxHp * getBossDesperationThreshold(state)
 
   spawnBossImpact(state.feedback, {
     x,
@@ -153,6 +206,13 @@ function applyBossDamage(
     })
   }
 
+  if (state.boss.pendingPhaseBreak === 'desperation') {
+    state.boss.phaseOverflowDamage += damage
+    addPulse(state, x, y, accent, 26 + damage * 0.8)
+    triggerImpactEffect(state, accent, strong ? 170 : 120, strong ? 150 : 120, strong ? 7 : 5)
+    return
+  }
+
   if (hasPendingQuestions && nextGateType === 'hp' && (state.questionTriggerPending || nextHp <= thresholdHp)) {
     const gateFloor = state.questionTriggerPending ? state.questionTriggerHpFloor : thresholdHp
     const overflowDamage = Math.max(0, gateFloor - nextHp)
@@ -169,29 +229,18 @@ function applyBossDamage(
     return
   }
 
+  if (state.boss.phase === 'base' && state.boss.hp > 0 && nextHp <= desperationThreshold) {
+    const overflowDamage = Math.max(0, desperationThreshold - nextHp)
+    state.boss.hp = Math.max(desperationThreshold, 1)
+    state.boss.hitFlashMs = 140
+    queueBossDesperation(state, overflowDamage)
+    addPulse(state, x, y, accent, 26 + damage * 0.8)
+    triggerImpactEffect(state, accent, strong ? 170 : 120, strong ? 150 : 120, strong ? 7 : 5)
+    return
+  }
+
   state.boss.hp = clamp(nextHp, 0, state.boss.maxHp)
   state.boss.hitFlashMs = 140
-  if (!state.boss.enraged && state.boss.hp > 0 && state.boss.hp <= enrageThreshold) {
-    state.boss.enraged = true
-    state.stageBanner = `${getActiveStage(state).bossName} 狂暴`
-    state.bannerTimerMs = 1800
-    pushHudMessage(state, 'Boss 狂暴，火力升级。', 'alert', 3600)
-    pushFloatingLabel(state.feedback, {
-      x: state.boss.x,
-      y: state.boss.y - state.boss.r * 0.8,
-      text: '狂暴',
-      accent: '#ffc16b',
-      ttlMs: 1100,
-      rise: 38,
-      emphasis: 'strong',
-    })
-    highlightHudStat(state.feedback, {
-      key: 'boss',
-      accent: '#ffc16b',
-      ttlMs: 1400,
-    })
-    triggerImpactEffect(state, '#ffc16b', 220, 200, 10)
-  }
   addPulse(state, x, y, accent, 26 + damage * 0.8)
   triggerImpactEffect(state, accent, strong ? 150 : 110, strong ? 130 : 110, strong ? 6 : 4)
 
@@ -211,6 +260,7 @@ function failMission(state: GameRuntime, reasonText: string) {
   state.wingmanBeams = []
   state.bossHazards = []
   clearCombatFeedback(state.feedback)
+  resetBossDialogue(state)
   state.player.hitFlashMs = 320
   state.stageBanner = '任务中断'
   state.bannerTimerMs = 2200
@@ -337,7 +387,10 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
   state.player.x = clamp(state.player.x, PLAYER_MIN_X, PLAYER_MAX_X)
   state.player.y = clamp(state.player.y, PLAYER_MIN_Y, PLAYER_MAX_Y)
 
-  const calmWindowActive = state.stageIntroMs > 0 || state.redeployMs > 0
+  maybeStartOpeningTaunt(state)
+
+  const playerActionLocked = state.stageIntroMs > 0 || state.redeployMs > 0
+  const bossActionLocked = playerActionLocked || isBossActionLocked(state)
   if (
     !state.questionTriggerPending &&
     getNextQuestionGateType(state) === 'time' &&
@@ -349,10 +402,10 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
 
   state.player.fireCooldownMs -= dtMs
   state.player.wingmanFireCooldownMs -= dtMs
-  if (!calmWindowActive && state.player.fireCooldownMs <= 0) {
+  if (!playerActionLocked && state.player.fireCooldownMs <= 0) {
     firePlayerBurst(state)
   }
-  if (!calmWindowActive && state.player.wingmanFireCooldownMs <= 0 && state.feedback.wingmanCharges.length === 0) {
+  if (!playerActionLocked && state.player.wingmanFireCooldownMs <= 0 && state.feedback.wingmanCharges.length === 0) {
     const wingmanSlots = getWingmanWorldSlots(state)
     if (wingmanSlots.length === 0) {
       state.player.wingmanFireCooldownMs = WINGMAN_FIRE_COOLDOWN_MS
@@ -376,7 +429,7 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
 
   updateBossMovement(
     state,
-    state.stageIntroMs > 0 ? dt * 0.45 : state.redeployMs > 0 ? dt * 0.62 : dt,
+    state.stageIntroMs > 0 ? dt * 0.45 : state.redeployMs > 0 ? dt * 0.62 : state.boss.phasePauseMs > 0 ? dt * 0.2 : dt,
   )
   const wingmanSlots = getWingmanWorldSlots(state)
   syncWingmanChargeAnchors(
@@ -391,7 +444,7 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
   )
   updateWingmanChargeTargets(state.feedback, state.boss.x, state.boss.y + 18)
 
-  if (!calmWindowActive && state.boss.telegraphMs > 0) {
+  if (!bossActionLocked && state.boss.telegraphMs > 0) {
     state.boss.telegraphMs = Math.max(0, state.boss.telegraphMs - dtMs)
     if (state.boss.telegraphMs === 0) {
       spawnBossPattern(state)
@@ -406,7 +459,7 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
       state.boss.telegraphTotalMs = 0
       state.boss.fireCooldownMs = getBossFireCooldown(state)
     }
-  } else if (!calmWindowActive) {
+  } else if (!bossActionLocked) {
     state.boss.fireCooldownMs -= dtMs
     if (state.boss.fireCooldownMs <= 0) {
       beginBossAttack(state)
@@ -495,6 +548,14 @@ export function updateGame(state: GameRuntime, dtMs: number): EngineCommand[] {
     commands = updateBattle(state, dtMs)
   }
 
+  const releasedBossOverflow = collectBossPhaseOverflowDamage(state, dtMs)
+  if (state.scene === 'battle' && releasedBossOverflow > 0) {
+    applyBossPhaseOverflow(state, releasedBossOverflow)
+    if (state.questionGateIndex >= getQuestionGateCount() && state.boss.hp <= 0) {
+      clearStage(state, commands)
+    }
+  }
+
   const resolvedWingmanCharges = updateCombatFeedback(state.feedback, dtMs)
   if (state.scene === 'battle' && resolvedWingmanCharges.length > 0) {
     resolvedWingmanCharges.forEach((charge) => {
@@ -558,15 +619,7 @@ export function applyQuestionResolution(
     state.scene = 'battle'
 
     if (carriedBossDamage > 0) {
-      state.boss.hp = clamp(state.boss.hp - carriedBossDamage, 0, state.boss.maxHp)
-      if (
-        getNextQuestionGateType(state) === 'hp' &&
-        state.questionGateIndex < getQuestionGateCount() &&
-        state.boss.hp <= getNextQuestionThresholdHp(state)
-      ) {
-        state.questionTriggerPending = true
-        state.questionTriggerHpFloor = getNextQuestionThresholdHp(state)
-      }
+      applyCarriedBossDamage(state, carriedBossDamage)
     }
 
     if (state.questionGateIndex >= getQuestionGateCount() && state.boss.hp <= 0) {
@@ -587,15 +640,7 @@ export function applyQuestionResolution(
   state.scene = 'battle'
 
   if (carriedBossDamage > 0) {
-    state.boss.hp = clamp(state.boss.hp - carriedBossDamage, 0, state.boss.maxHp)
-    if (
-      getNextQuestionGateType(state) === 'hp' &&
-      state.questionGateIndex < getQuestionGateCount() &&
-      state.boss.hp <= getNextQuestionThresholdHp(state)
-    ) {
-      state.questionTriggerPending = true
-      state.questionTriggerHpFloor = getNextQuestionThresholdHp(state)
-    }
+    applyCarriedBossDamage(state, carriedBossDamage)
   }
 
   if (state.questionGateIndex >= getQuestionGateCount() && state.boss.hp <= 0) {

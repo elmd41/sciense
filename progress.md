@@ -1,0 +1,32 @@
+Original prompt: 我现在觉得BOSS的攻击逻辑和攻击效果和攻击方式需要优化，还有能不能加上一些吐槽类的？比如BOSS血量到我们设置的阈值，就弹出一个类似于漫画的那种对话弹幕的效果，说可恶的xxxx,让你见识我的厉害什么的，然后升级boss
+
+## 2026-03-17
+- 新增 Boss 双节点思路落地中：开场漫画吐槽 + 20% 血量濒死升级。
+- 已把 Boss phase / 对话状态加入 runtime，并新增 stage 级 taunt 文案配置。
+- 已新增 `src/game/bossPhase.ts` 和 `src/game/rendering/bossDialogue.ts`，用于处理 Boss 吐槽事件和漫画气泡 overlay。
+- 已把 `bossPatterns.ts` 改为基于 pattern bag 和 `base/desperation` 两阶段的攻击选择。
+- 已完成 `update.ts` 的 20% overflow 结算、`rendering/combat.ts` 的旧 enraged 渲染替换。
+- 验证已跑：
+  - `npm run lint`
+  - `npm run build`
+  - 官方 Playwright 客户端 smoke：`output/web-game/boss-opening-taunt`
+  - 定向 Playwright 回归：`output/web-game/boss-phase-validation`
+- 关键验证结论：
+  - 开场台词可见，当前优先通过顶条 banner 保证可读性。
+  - 30% 血量仍然只触发题目，不会误触 Boss 吐槽。
+  - 20% 血量会触发濒死升级，Boss 进入 `desperation` 后恢复攻击。
+  - 伴随采样见 `follow-check.json`，说明 phase-break 气泡锚点会随 Boss 更新。
+- 若继续打磨，优先看：
+  - 开场台词是否还要坚持做成真正白底漫画气泡，而不是当前“banner 保底 + runtime dialogue 状态”。
+  - 20% 濒死阶段的强度是否还需要继续上调，尤其是 `猎隼` 的压迫感。
+- 追加了 Boss 漫画节奏优化：
+  - Boss 漫画总停留时长从 `1200ms` 拉长到 `3200ms`，开场 banner 也同步延长，避免读不完。
+  - 每个 Boss 现在都配置了 `3` 条开场台词和 `3` 条濒死台词，触发时随机抽取，不再固定一句。
+  - 本轮验证已跑：
+    - `npm run lint`
+    - `npm run build`
+    - 官方 Playwright 客户端 smoke：`output/web-game/boss-dialogue-long-smoke`
+    - 定向随机采样：`output/web-game/boss-dialogue-random-validation`
+  - 关键验证结论：
+    - 开场和濒死漫画在采样帧中都保持可见，剩余 TTL 明显高于旧版。
+    - `猎隼` 的开场台词 3 句已全部采样到，濒死台词在抽样中已验证随机切换。

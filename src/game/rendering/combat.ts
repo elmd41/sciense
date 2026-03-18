@@ -20,9 +20,13 @@ import {
   getBossThreatLabel,
   getForgeBlockedLaneXs,
   getTitanBlockedLaneXs,
-  isBossEnraged,
 } from '../bossPatterns'
+import { isBossDesperate, isBossPhaseBreaking } from '../bossPhase'
 import { DISPLAY_FONT, UI_FONT, withAlpha } from './shared'
+
+function hasBossOvercharge(state: GameRuntime) {
+  return isBossDesperate(state) || isBossPhaseBreaking(state)
+}
 
 function drawEngineGlow(
   ctx: CanvasRenderingContext2D,
@@ -316,7 +320,7 @@ function drawInterceptorBoss(ctx: CanvasRenderingContext2D, state: GameRuntime) 
     ctx.closePath()
     ctx.fill()
 
-    ctx.fillStyle = isBossEnraged(state) ? '#ffc16b' : '#8af4ff'
+    ctx.fillStyle = hasBossOvercharge(state) ? '#ffc16b' : '#8af4ff'
     ctx.beginPath()
     ctx.moveTo(side * 56, 96)
     ctx.lineTo(side * 40, 146)
@@ -336,7 +340,7 @@ function drawInterceptorBoss(ctx: CanvasRenderingContext2D, state: GameRuntime) 
 }
 
 function drawBomberBoss(ctx: CanvasRenderingContext2D, state: GameRuntime) {
-  const wingPulse = isBossEnraged(state) ? Math.sin(state.clockMs / 180) * 10 : Math.sin(state.clockMs / 420) * 4
+  const wingPulse = hasBossOvercharge(state) ? Math.sin(state.clockMs / 180) * 10 : Math.sin(state.clockMs / 420) * 4
   const thrusterPulse = 0.76 + (Math.sin(state.clockMs / 210) + 1) * 0.12
 
   ctx.save()
@@ -430,7 +434,7 @@ function drawBomberBoss(ctx: CanvasRenderingContext2D, state: GameRuntime) {
     ctx.roundRect(side * 94 - 22, 82 + wingPulse, 44, 28, 12)
     ctx.fill()
 
-    ctx.fillStyle = isBossEnraged(state) ? '#ff8f6a' : '#ffd27d'
+    ctx.fillStyle = hasBossOvercharge(state) ? '#ff8f6a' : '#ffd27d'
     ctx.beginPath()
     ctx.moveTo(side * 116, 92)
     ctx.lineTo(side * 100, 146)
@@ -565,7 +569,7 @@ function drawTitanCarrierBoss(ctx: CanvasRenderingContext2D, state: GameRuntime)
   ctx.closePath()
   ctx.stroke()
 
-  if (isBossEnraged(state)) {
+  if (hasBossOvercharge(state)) {
     ctx.strokeStyle = 'rgba(155,254,201,0.82)'
     ctx.lineWidth = 3
     ctx.beginPath()
@@ -606,7 +610,7 @@ export function drawBoss(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   ctx.ellipse(0, 18, r + 56, r * 0.58, 0, 0, Math.PI * 2)
   ctx.stroke()
 
-  if (isBossEnraged(state)) {
+  if (hasBossOvercharge(state)) {
     ctx.strokeStyle = 'rgba(255,193,107,0.8)'
     ctx.lineWidth = 4
     ctx.beginPath()
@@ -677,7 +681,7 @@ export function drawBossTelegraph(ctx: CanvasRenderingContext2D, state: GameRunt
     ctx.stroke()
     ctx.strokeStyle = `rgba(97, 243, 255, ${alpha})`
     ctx.lineWidth = 3 + progress * 2
-    ;(isBossEnraged(state) ? [-96, -36, 0, 36, 96] : [-64, 0, 64]).forEach((offset) => {
+    ;(isBossDesperate(state) ? [-96, -36, 0, 36, 96] : [-64, 0, 64]).forEach((offset) => {
       ctx.beginPath()
       ctx.moveTo(bossX + offset * 0.35, bossY + 30)
       ctx.lineTo(lockX + offset * 0.2, lockY)
@@ -727,7 +731,7 @@ export function drawBossTelegraph(ctx: CanvasRenderingContext2D, state: GameRunt
   }
 
   if (state.boss.telegraphKind === 'sentinel-drop') {
-    ;[-112, 112, ...(isBossEnraged(state) ? [-56, 0, 56] : [])].forEach((offset) => {
+    ;[-112, 112, ...(isBossDesperate(state) ? [-56, 0, 56] : [])].forEach((offset) => {
       drawWarningColumn(ctx, bossX + offset, 34, bossY + 24, GAME_HEIGHT - 86, '#61f3ff', alpha, progress)
     })
     return
@@ -832,7 +836,7 @@ export function drawBossTelegraph(ctx: CanvasRenderingContext2D, state: GameRunt
   }
 
   if (state.boss.telegraphKind === 'titan-array') {
-    ;[-150, 0, 150, ...(isBossEnraged(state) ? [-280, 280] : [])].forEach((offset) => {
+    ;[-150, 0, 150, ...(isBossDesperate(state) ? [-280, 280] : [])].forEach((offset) => {
       drawWarningColumn(
         ctx,
         bossX + offset,

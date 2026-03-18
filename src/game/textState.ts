@@ -38,6 +38,10 @@ export function buildTextState(state: GameRuntime, modal: ModalState | null = nu
       x: round(state.boss.x),
       attack: state.boss.telegraphKind,
       threat: getBossThreatLabel(state),
+      phase: state.boss.phase,
+      phasePauseMs: round(state.boss.phasePauseMs),
+      pendingPhaseBreak: state.boss.pendingPhaseBreak,
+      patternBagSize: state.boss.patternBag.length,
     },
     questionState: {
       paused: state.questionPaused,
@@ -108,6 +112,14 @@ export function buildTextState(state: GameRuntime, modal: ModalState | null = nu
         x: round(label.x),
         y: round(label.y),
       })),
+    },
+    bossDialogue: {
+      visible: state.bossDialogue.visible,
+      text: state.bossDialogue.visible ? state.bossDialogue.text : null,
+      kind: state.bossDialogue.kind,
+      ttlMs: round(state.bossDialogue.ttlMs),
+      anchorX: round(state.bossDialogue.anchorX),
+      anchorY: round(state.bossDialogue.anchorY),
     },
     controls: {
       move: 'drag',

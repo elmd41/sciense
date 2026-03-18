@@ -27,6 +27,9 @@ export interface BossStage {
   accent: string
   maxHp: number
   intro: string
+  openingTaunts: string[]
+  desperationTaunts: string[]
+  desperationThreshold?: number
   waves: KnowledgeWave[]
 }
 
@@ -38,6 +41,16 @@ export const bossStages: BossStage[] = [
     accent: '#61f3ff',
     maxHp: 150,
     intro: '猎隼已经切入封锁轨道，先拆掉它的锁定火力。',
+    openingTaunts: [
+      '馆藏机体，也想追上我？先别被我甩出航道。',
+      '想拦我？先抓稳你的机翼，别连尾焰都看不清。',
+      '这片航道归速度说了算。追得上我，再谈胜负。',
+    ],
+    desperationTaunts: [
+      '可恶……那就全功率锁死你，谁都别想撤退！',
+      '你把我逼到这一步了？很好，整片空域一起封死！',
+      '还敢贴上来？那就吃满锁定，看看谁先失速！',
+    ],
     waves: [
       {
         id: 'saturn-ring',
@@ -93,6 +106,16 @@ export const bossStages: BossStage[] = [
     accent: '#ffc16b',
     maxHp: 260,
     intro: '重锤正在展开高热压制，抓住安全列线再反打。',
+    openingTaunts: [
+      '这条航道归我压制，你那点机动撑不了多久。',
+      '别在我面前晃来晃去，熔炉火线会把你烤成残骸。',
+      '安全列线？那是给强者走的，你最好别站错。',
+    ],
+    desperationTaunts: [
+      '还敢逼近？很好，我现在就把安全线全部碾碎。',
+      '够了，我不装了。这一轮开始，整片航道一起塌下来！',
+      '以为躲得开？我把所有退路都压成铁板！',
+    ],
     waves: [
       {
         id: 'ceramic-heat',
@@ -148,6 +171,16 @@ export const bossStages: BossStage[] = [
     accent: '#9bfec9',
     maxHp: 420,
     intro: '中枢已经接管战场网络，最后三轮知识补给会决定胜负。',
+    openingTaunts: [
+      '战场已接入终端控制。你的闪避，我会逐帧计算。',
+      '终端接管完成。你接下来每一步，都在我的推演里。',
+      '别急着自信，我已经把你的行动轨迹写进模型了。',
+    ],
+    desperationTaunts: [
+      '容错结束。中枢切入终局协议，清场开始。',
+      '推演到此为止，接下来由终局协议直接执行。',
+      '很好，样本足够了。现在开始，用你的轨迹完成清场。',
+    ],
     waves: [
       {
         id: 'sensor',
