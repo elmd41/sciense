@@ -7,6 +7,7 @@ import {
   getNextQuestionDelayRemainingMs,
   getNextQuestionGateType,
   getNextQuestionThresholdPercent,
+  getPlayerArenaBounds,
   getQuestionGateCount,
   round,
   type GameRuntime,
@@ -16,6 +17,7 @@ export function buildTextState(state: GameRuntime, modal: ModalState | null = nu
   return JSON.stringify({
     mode: state.scene,
     coordinateSystem: 'origin top-left; +x right; +y down',
+    arena: getPlayerArenaBounds(),
     stage: state.stageIndex + 1,
     player: {
       x: round(state.player.x),
@@ -70,12 +72,32 @@ export function buildTextState(state: GameRuntime, modal: ModalState | null = nu
     },
     bossHazards: state.bossHazards.slice(0, 6).map((hazard) => ({
       kind: hazard.kind,
+      style: hazard.style ?? 'laser',
       x: round(hazard.x),
       y: round(hazard.y),
       x2: hazard.x2 === undefined ? null : round(hazard.x2),
       y2: hazard.y2 === undefined ? null : round(hazard.y2),
       width: round(hazard.width),
       ttlMs: round(hazard.ttlMs),
+      delayMs: round(hazard.delayMs ?? 0),
+    })),
+    enemyDrones: state.enemyDrones.map((drone) => ({
+      id: drone.id,
+      x: round(drone.x),
+      y: round(drone.y),
+      hp: drone.hp,
+      maxHp: drone.maxHp,
+      cooldownMs: round(drone.fireCooldownMs),
+      slot: drone.slot,
+    })),
+    lightningTargets: state.lightningTargets.map((target) => ({
+      x: round(target.x),
+      y: round(target.y),
+      width: round(target.width),
+      height: round(target.height),
+      strikeDelayMs: round(target.strikeDelayMs),
+      struck: target.struck,
+      chainIndex: target.chainIndex,
     })),
     enemyProjectiles: state.bullets
       .filter((bullet) => bullet.owner === 'boss')

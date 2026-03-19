@@ -1,5 +1,6 @@
 import type { GameRuntime } from '../runtime'
-import { DISPLAY_FONT, UI_FONT, withAlpha } from './shared'
+import { getGameViewport } from '../viewport'
+import { DISPLAY_FONT, UI_FONT, drawSurfaceChip, drawSurfacePanel, withAlpha } from './shared'
 
 function drawFloatingLabels(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   state.feedback.floatingLabels.forEach((label) => {
@@ -150,40 +151,51 @@ export function drawRewardToast(ctx: CanvasRenderingContext2D, state: GameRuntim
   const entrance = Math.min(1, (1 - life) * 2.4)
   const exit = Math.min(1, Math.max(0, (0.24 - life) / 0.24))
   const alpha = Math.max(0, Math.min(1, 1 - exit))
-  const width = 420
-  const height = 88
-  const x = ctx.canvas.width / 2 - width / 2
-  const y = 34 + (1 - entrance) * 22
+  const viewport = getGameViewport(ctx.canvas.width, ctx.canvas.height)
+  const width = 488
+  const height = 108
+  const x = viewport.x + viewport.width / 2 - width / 2
+  const y = viewport.y + 28 + (1 - entrance) * 18
 
   ctx.save()
   ctx.globalAlpha = alpha
-  ctx.fillStyle = 'rgba(6, 16, 28, 0.9)'
-  ctx.beginPath()
-  ctx.roundRect(x, y, width, height, 26)
-  ctx.fill()
+  drawSurfacePanel(ctx, {
+    x,
+    y,
+    w: width,
+    h: height,
+    accent: toast.accent,
+    radius: 28,
+    alpha: 0.96,
+  })
+  drawSurfaceChip(ctx, {
+    x: x + 24,
+    y: y + 18,
+    w: 120,
+    h: 28,
+    accent: toast.accent,
+    text: '强化接入',
+    fillAlpha: 0.14,
+  })
 
-  ctx.strokeStyle = withAlpha(toast.accent, 0.72)
-  ctx.lineWidth = 2
-  ctx.stroke()
-
-  const progressWidth = width - 34
+  const progressWidth = width - 48
   ctx.fillStyle = 'rgba(255,255,255,0.08)'
   ctx.beginPath()
-  ctx.roundRect(x + 17, y + height - 18, progressWidth, 6, 3)
+  ctx.roundRect(x + 24, y + height - 18, progressWidth, 6, 3)
   ctx.fill()
 
   ctx.fillStyle = toast.accent
   ctx.beginPath()
-  ctx.roundRect(x + 17, y + height - 18, progressWidth * life, 6, 3)
+  ctx.roundRect(x + 24, y + height - 18, progressWidth * life, 6, 3)
   ctx.fill()
 
-  ctx.fillStyle = toast.accent
-  ctx.font = `900 22px ${DISPLAY_FONT}`
-  ctx.textAlign = 'center'
-  ctx.fillText(toast.title, ctx.canvas.width / 2, y + 34)
+  ctx.fillStyle = '#f8fdff'
+  ctx.font = `900 30px ${UI_FONT}`
+  ctx.textAlign = 'left'
+  ctx.fillText(toast.title, x + 24, y + 74)
 
-  ctx.fillStyle = '#f4fbff'
-  ctx.font = `700 16px ${UI_FONT}`
-  ctx.fillText(toast.subtitle, ctx.canvas.width / 2, y + 60)
+  ctx.fillStyle = withAlpha('#dff8ff', 0.82)
+  ctx.font = `700 16px ${DISPLAY_FONT}`
+  ctx.fillText(toast.subtitle, x + 24, y + 94)
   ctx.restore()
 }

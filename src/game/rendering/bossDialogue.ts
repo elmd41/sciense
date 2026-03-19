@@ -1,6 +1,6 @@
 import { GAME_HEIGHT, GAME_WIDTH } from '../config'
 import { getActiveStage, type GameRuntime } from '../runtime'
-import { UI_FONT, withAlpha } from './shared'
+import { UI_FONT, drawSurfaceChip, drawSurfacePanel, withAlpha } from './shared'
 
 function buildDialogueLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
   const characters = Array.from(text)
@@ -37,89 +37,101 @@ export function drawBossDialogue(ctx: CanvasRenderingContext2D, state: GameRunti
   const anchorX = state.bossDialogue.anchorX
   const anchorY = state.bossDialogue.anchorY
   const alignRight = anchorX > GAME_WIDTH / 2
-  const placeBelow = anchorY < 140
-  const width = 418
-  const paddingX = 26
-  const paddingTop = 24
-  const paddingBottom = 26
-  const lineHeight = 32
+  const placeBelow = anchorY < 150
+  const width = 450
+  const paddingX = 30
+  const paddingTop = 26
+  const paddingBottom = 28
+  const lineHeight = 34
 
   ctx.save()
   ctx.globalAlpha = Math.max(0, alpha)
-  ctx.font = `900 28px ${UI_FONT}`
+  ctx.font = `800 28px ${UI_FONT}`
   const lines = buildDialogueLines(ctx, state.bossDialogue.text, width - paddingX * 2)
   const contentHeight = lines.length * lineHeight
-  const height = paddingTop + 28 + 18 + contentHeight + paddingBottom
+  const height = paddingTop + 30 + 18 + contentHeight + paddingBottom
   const x = Math.max(
     34,
     Math.min(
       GAME_WIDTH - width - 34,
-      alignRight ? anchorX - width - 36 : anchorX + 36,
+      alignRight ? anchorX - width - 42 : anchorX + 42,
     ),
   )
   const y = placeBelow
-    ? Math.max(36, Math.min(GAME_HEIGHT - height - 32, anchorY + 42))
-    : Math.max(36, Math.min(GAME_HEIGHT - height - 32, anchorY - height - 48))
-  const tailX = alignRight ? x + width - 94 : x + 94
-  const tailY = placeBelow ? y : y + height
+    ? Math.max(36, Math.min(GAME_HEIGHT - height - 32, anchorY + 48))
+    : Math.max(36, Math.min(GAME_HEIGHT - height - 32, anchorY - height - 54))
+  const tailBaseX = alignRight ? x + width - 104 : x + 104
+  const tailBaseY = placeBelow ? y : y + height
+  const tailTipY = placeBelow ? anchorY + 16 : anchorY + 12
 
   ctx.fillStyle = 'rgba(0, 0, 0, 0.22)'
   ctx.beginPath()
-  ctx.roundRect(x + 10, y + 12, width, height, 26)
-  ctx.fill()
-
-  ctx.fillStyle = 'rgba(250, 253, 255, 0.98)'
-  ctx.beginPath()
-  ctx.roundRect(x, y, width, height, 26)
-  ctx.fill()
-
-  ctx.beginPath()
   if (placeBelow) {
-    ctx.moveTo(tailX - 22, tailY + 2)
-    ctx.lineTo(tailX + 12, tailY + 2)
-    ctx.lineTo(anchorX, anchorY + 10)
+    ctx.moveTo(tailBaseX - 20, tailBaseY + 8)
+    ctx.lineTo(tailBaseX + 20, tailBaseY + 8)
+    ctx.lineTo(anchorX + 8, tailTipY + 10)
   } else {
-    ctx.moveTo(tailX - 22, tailY - 2)
-    ctx.lineTo(tailX + 12, tailY - 2)
-    ctx.lineTo(anchorX, anchorY + 10)
+    ctx.moveTo(tailBaseX - 20, tailBaseY + 8)
+    ctx.lineTo(tailBaseX + 20, tailBaseY + 8)
+    ctx.lineTo(anchorX + 8, tailTipY + 14)
   }
   ctx.closePath()
   ctx.fill()
 
-  ctx.strokeStyle = withAlpha(stage.accent, 0.92)
+  drawSurfacePanel(ctx, {
+    x,
+    y,
+    w: width,
+    h: height,
+    accent: stage.accent,
+    radius: 28,
+    alpha: 0.98,
+  })
+
+  ctx.fillStyle = 'rgba(9, 28, 43, 0.96)'
+  ctx.beginPath()
+  if (placeBelow) {
+    ctx.moveTo(tailBaseX - 18, tailBaseY + 1)
+    ctx.lineTo(tailBaseX + 16, tailBaseY + 1)
+    ctx.lineTo(anchorX, tailTipY)
+  } else {
+    ctx.moveTo(tailBaseX - 18, tailBaseY - 1)
+    ctx.lineTo(tailBaseX + 16, tailBaseY - 1)
+    ctx.lineTo(anchorX, tailTipY)
+  }
+  ctx.closePath()
+  ctx.fill()
+
+  ctx.strokeStyle = withAlpha(stage.accent, 0.9)
   ctx.lineWidth = 4
   ctx.beginPath()
-  ctx.roundRect(x, y, width, height, 26)
-  ctx.stroke()
-
-  ctx.beginPath()
   if (placeBelow) {
-    ctx.moveTo(tailX - 22, tailY + 2)
-    ctx.lineTo(tailX + 12, tailY + 2)
-    ctx.lineTo(anchorX, anchorY + 10)
+    ctx.moveTo(tailBaseX - 18, tailBaseY + 1)
+    ctx.lineTo(tailBaseX + 16, tailBaseY + 1)
+    ctx.lineTo(anchorX, tailTipY)
   } else {
-    ctx.moveTo(tailX - 22, tailY - 2)
-    ctx.lineTo(tailX + 12, tailY - 2)
-    ctx.lineTo(anchorX, anchorY + 10)
+    ctx.moveTo(tailBaseX - 18, tailBaseY - 1)
+    ctx.lineTo(tailBaseX + 16, tailBaseY - 1)
+    ctx.lineTo(anchorX, tailTipY)
   }
   ctx.closePath()
   ctx.stroke()
 
-  ctx.fillStyle = withAlpha(stage.accent, 0.15)
-  ctx.beginPath()
-  ctx.roundRect(x + 18, y + 18, 108, 32, 16)
-  ctx.fill()
+  drawSurfaceChip(ctx, {
+    x: x + 24,
+    y: y + 20,
+    w: 118,
+    h: 30,
+    accent: stage.accent,
+    text: state.bossDialogue.kind === 'intro' ? 'BOSS 入场' : 'BOSS 升级',
+    fillAlpha: 0.14,
+  })
 
-  ctx.fillStyle = stage.accent
-  ctx.font = `900 18px ${UI_FONT}`
-  ctx.textAlign = 'center'
-  ctx.fillText(state.bossDialogue.kind === 'intro' ? 'BOSS 入场' : 'BOSS 升级', x + 72, y + 40)
-
-  ctx.fillStyle = '#09131e'
-  ctx.font = `900 28px ${UI_FONT}`
+  ctx.fillStyle = '#eefaff'
+  ctx.font = `800 28px ${UI_FONT}`
   ctx.textAlign = 'left'
   lines.forEach((line, index) => {
-    ctx.fillText(line, x + paddingX, y + paddingTop + 46 + index * lineHeight)
+    ctx.fillText(line, x + paddingX, y + paddingTop + 56 + index * lineHeight)
   })
 
   ctx.restore()

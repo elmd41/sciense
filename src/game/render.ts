@@ -4,7 +4,9 @@ import {
   drawBossHazards,
   drawBossTelegraph,
   drawBullets,
+  drawEnemyDrones,
   drawHud,
+  drawLightningTargets,
   drawPlayer,
   drawPulses,
   drawWingmanBeams,
@@ -21,7 +23,8 @@ import {
   drawStageClear,
 } from './rendering/overlays'
 import { drawCombatFeedbackWorld, drawRewardToast } from './rendering/feedback'
-import { drawBackground, withAlpha } from './rendering/shared'
+import { drawBackground, drawFullscreenBackdrop, withAlpha } from './rendering/shared'
+import { getGameViewport } from './viewport'
 
 function drawOverdriveOverlay(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   const pulse = (Math.sin(state.clockMs / 120) + 1) * 0.5
@@ -56,14 +59,22 @@ function drawOverdriveOverlay(ctx: CanvasRenderingContext2D, state: GameRuntime)
 
 export function renderGame(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+  drawFullscreenBackdrop(ctx)
+
+  const viewport = getGameViewport(ctx.canvas.width, ctx.canvas.height)
+  ctx.save()
+  ctx.translate(viewport.x, viewport.y)
+  ctx.scale(viewport.scale, viewport.scale)
 
   if (state.scene === 'menu') {
     drawMenu(ctx, state)
+    ctx.restore()
     return
   }
 
   if (state.scene === 'finale') {
     drawFinale(ctx, state)
+    ctx.restore()
     return
   }
 
@@ -72,8 +83,10 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   ctx.translate(cameraOffset.x, cameraOffset.y)
   drawBackground(ctx, state)
   drawBossTelegraph(ctx, state)
+  drawLightningTargets(ctx, state)
   drawBossHazards(ctx, state)
   drawBoss(ctx, state)
+  drawEnemyDrones(ctx, state)
   drawBullets(ctx, state)
   drawWingmanBeams(ctx, state)
   drawPlayer(ctx, state)
@@ -98,6 +111,7 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   if (state.scene === 'game-over') {
     drawGameOver(ctx, state)
   }
+  ctx.restore()
   ctx.restore()
 
   drawRewardToast(ctx, state)

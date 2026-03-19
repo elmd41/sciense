@@ -17,6 +17,12 @@ import {
   updateBossMovement,
 } from './bossPatterns'
 import {
+  fireReadyEnemyDrones,
+  tryDamageEnemyDrone,
+  updateEnemyDrones,
+  updateLightningTargets,
+} from './bossStage3'
+import {
   applyBossPhaseOverflow,
   collectBossPhaseOverflowDamage,
   getBossDesperationThreshold,
@@ -67,6 +73,7 @@ function beginCombatRedeploy(state: GameRuntime, durationMs = COMBAT_REDEPLOY_MS
   state.bullets = []
   state.wingmanBeams = []
   state.bossHazards = []
+  state.lightningTargets = []
   clearCombatFeedback(state.feedback)
 }
 
@@ -101,6 +108,7 @@ function enterQuestionPause(state: GameRuntime, commands: EngineCommand[]) {
   state.bullets = []
   state.wingmanBeams = []
   state.bossHazards = []
+  state.lightningTargets = []
   clearCombatFeedback(state.feedback)
   resetBossDialogue(state)
 
@@ -111,7 +119,11 @@ function enterQuestionPause(state: GameRuntime, commands: EngineCommand[]) {
 function clearStage(state: GameRuntime, commands: EngineCommand[]) {
   state.scene = 'stage-clear'
   state.redeployMs = 0
+  state.bullets = []
   state.wingmanBeams = []
+  state.bossHazards = []
+  state.enemyDrones = []
+  state.lightningTargets = []
   state.score += 140 + state.stageIndex * 40
   state.session.score = state.score
   clearCombatFeedback(state.feedback)
@@ -259,6 +271,8 @@ function failMission(state: GameRuntime, reasonText: string) {
   state.bullets = []
   state.wingmanBeams = []
   state.bossHazards = []
+  state.enemyDrones = []
+  state.lightningTargets = []
   clearCombatFeedback(state.feedback)
   resetBossDialogue(state)
   state.player.hitFlashMs = 320
@@ -352,6 +366,25 @@ function updateBossHazards(state: GameRuntime, dtMs: number) {
   const nextHazards: BossHazard[] = []
 
   for (const hazard of state.bossHazards) {
+    hazard.delayMs = Math.max(0, (hazard.delayMs ?? 0) - dtMs)
+    if ((hazard.delayMs ?? 0) > 0) {
+      nextHazards.push(hazard)
+      continue
+    }
+
+    if ((hazard.vx ?? 0) !== 0 || (hazard.vy ?? 0) !== 0) {
+      const dx = (hazard.vx ?? 0) * (dtMs / 1000)
+      const dy = (hazard.vy ?? 0) * (dtMs / 1000)
+      hazard.x += dx
+      hazard.y += dy
+      if (hazard.x2 !== undefined) {
+        hazard.x2 += dx
+      }
+      if (hazard.y2 !== undefined) {
+        hazard.y2 += dy
+      }
+    }
+
     hazard.ttlMs -= dtMs
     if (hazard.ttlMs <= 0) {
       continue
@@ -361,7 +394,13 @@ function updateBossHazards(state: GameRuntime, dtMs: number) {
       hurtPlayer(
         state,
         hazard.damage,
-        hazard.kind === 'beam' ? 'Boss 光束切入机体。' : 'Boss 压制区命中机体。',
+        hazard.style === 'lightning'
+          ? '落雷劈中了机体。'
+          : hazard.style === 'sweep'
+            ? '扫射激光切入机体。'
+            : hazard.kind === 'beam'
+              ? 'Boss 光束切入机体。'
+              : 'Boss 压制区命中机体。',
       )
     }
 
@@ -391,6 +430,7 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
 
   const playerActionLocked = state.stageIntroMs > 0 || state.redeployMs > 0
   const bossActionLocked = playerActionLocked || isBossActionLocked(state)
+  const droneActionUnlocked = !playerActionLocked && state.boss.phasePauseMs <= 0
   if (
     !state.questionTriggerPending &&
     getNextQuestionGateType(state) === 'time' &&
@@ -443,6 +483,10 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
     state.boss.y + 18,
   )
   updateWingmanChargeTargets(state.feedback, state.boss.x, state.boss.y + 18)
+  updateEnemyDrones(state, dtMs)
+  if (droneActionUnlocked) {
+    fireReadyEnemyDrones(state)
+  }
 
   if (!bossActionLocked && state.boss.telegraphMs > 0) {
     state.boss.telegraphMs = Math.max(0, state.boss.telegraphMs - dtMs)
@@ -472,6 +516,30 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
     bullet.ttlMs -= dtMs
 
     if (bullet.owner === 'player') {
+      const droneHit = tryDamageEnemyDrone(state, bullet.x, bullet.y, bullet.r, bullet.damage)
+      if (droneHit) {
+        spawnBossImpact(state.feedback, {
+          x: droneHit.x,
+          y: droneHit.y,
+          accent: '#9bfec9',
+          radius: droneHit.destroyed ? 34 : 22,
+          strong: droneHit.destroyed,
+          ttlMs: droneHit.destroyed ? 360 : 260,
+        })
+        if (droneHit.destroyed) {
+          pushFloatingLabel(state.feedback, {
+            x: droneHit.x,
+            y: droneHit.y - 12,
+            text: '小机击落',
+            accent: '#9bfec9',
+            ttlMs: 900,
+            rise: 42,
+            emphasis: 'strong',
+          })
+        }
+        return false
+      }
+
       const dx = bullet.x - state.boss.x
       const dy = bullet.y - state.boss.y
       const hitRadius = state.boss.r + bullet.r
@@ -502,6 +570,7 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
   })
 
   updateBossHazards(state, dtMs)
+  updateLightningTargets(state, dtMs)
 
   if (state.questionTriggerPending && canOpenStageQuestionNow(state)) {
     enterQuestionPause(state, commands)

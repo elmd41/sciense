@@ -9,8 +9,6 @@ import { QuestionModal } from '../components/QuestionModal'
 import { getAiHealth, getGameBootstrap } from '../lib/ai'
 import { configureManagedTts, stopManagedSpeech } from '../lib/tts'
 import {
-  GAME_HEIGHT,
-  GAME_WIDTH,
   NEXT_STAGE_BUTTON,
   PLAYER_MAX_X,
   PLAYER_MAX_Y,
@@ -55,8 +53,8 @@ import {
 
 const BATTLE_DRAG_THRESHOLD = 12
 
-function getExplanationHoldMs() {
-  return 5000
+function getExplanationHoldMs(isCorrect: boolean) {
+  return isCorrect ? 0 : 5000
 }
 
 interface PointerSession {
@@ -204,13 +202,24 @@ export function CanvasGame() {
       return undefined
     }
 
-    canvas.width = GAME_WIDTH
-    canvas.height = GAME_HEIGHT
-
     const ctx = canvas.getContext('2d')
     if (!ctx) {
       return undefined
     }
+
+    const resizeCanvas = () => {
+      const bounds = canvas.getBoundingClientRect()
+      const dpr = window.devicePixelRatio || 1
+      const nextWidth = Math.max(1, Math.round(bounds.width * dpr))
+      const nextHeight = Math.max(1, Math.round(bounds.height * dpr))
+
+      if (canvas.width !== nextWidth || canvas.height !== nextHeight) {
+        canvas.width = nextWidth
+        canvas.height = nextHeight
+      }
+    }
+
+    resizeCanvas()
 
     const runtime = createRuntime()
     runtimeRef.current = runtime
@@ -290,6 +299,14 @@ export function CanvasGame() {
     }
 
     frameRef.current = window.requestAnimationFrame(tick)
+    const resizeObserver = new ResizeObserver(() => {
+      resizeCanvas()
+      const current = runtimeRef.current
+      if (current) {
+        renderGame(ctx, current)
+      }
+    })
+    resizeObserver.observe(canvas)
 
     const onKeyDown = (event: KeyboardEvent) => {
       const current = runtimeRef.current
@@ -327,14 +344,17 @@ export function CanvasGame() {
     }
 
     window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', resizeCanvas)
 
     return () => {
       if (frameRef.current !== null) {
         window.cancelAnimationFrame(frameRef.current)
       }
 
+      resizeObserver.disconnect()
       clearBattlePointer()
       window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', resizeCanvas)
       stopManagedSpeech()
       delete window.render_game_to_text
       delete window.advanceTime
@@ -369,7 +389,7 @@ export function CanvasGame() {
       resolution.isCorrect ? 4 : 8,
     )
     speakText(resolution.explanation)
-    const holdMs = getExplanationHoldMs()
+    const holdMs = getExplanationHoldMs(resolution.isCorrect)
     const rewardOffer =
       resolution.isCorrect && !currentModal.rewardOfferGenerated
         ? buildUpgradeOffer(runtime, currentModal.question.id)
@@ -492,8 +512,6 @@ export function CanvasGame() {
         <canvas
           ref={canvasRef}
           className={styles.canvas}
-          width={GAME_WIDTH}
-          height={GAME_HEIGHT}
           onPointerDown={(event) => {
             const runtime = runtimeRef.current
             if (!runtime || runtime.scene === 'question') {

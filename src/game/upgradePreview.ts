@@ -149,6 +149,8 @@ function resetPreviewRuntime(scene: UpgradePreviewScene, elapsedMs: number) {
   runtime.bullets = []
   runtime.wingmanBeams = []
   runtime.bossHazards = []
+  runtime.enemyDrones = []
+  runtime.lightningTargets = []
   runtime.pulses = []
 
   runtime.player.x = GAME_WIDTH / 2 + Math.sin(elapsedMs / 940) * 26
@@ -179,6 +181,7 @@ function resetPreviewRuntime(scene: UpgradePreviewScene, elapsedMs: number) {
   runtime.boss.telegraphTotalMs = 0
   runtime.boss.telegraphTargetX = null
   runtime.boss.telegraphTargetY = null
+  runtime.boss.telegraphMarkers = []
   runtime.boss.phasePauseMs = 0
   runtime.boss.pendingPhaseBreak = null
   runtime.boss.phaseOverflowDamage = 0

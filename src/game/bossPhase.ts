@@ -1,5 +1,4 @@
 import {
-  BOSS_DIALOGUE_BANNER_MS,
   BOSS_DESPERATION_THRESHOLD,
   BOSS_DIALOGUE_LOCK_MS,
   BOSS_DIALOGUE_TOTAL_MS,
@@ -61,8 +60,6 @@ export function maybeStartOpeningTaunt(state: GameRuntime) {
   const openingTaunt = pickRandomBossLine(getActiveStage(state).openingTaunts)
   state.boss.openingTauntPlayed = true
   state.boss.phasePauseMs = Math.max(state.boss.phasePauseMs, BOSS_DIALOGUE_LOCK_MS)
-  state.stageBanner = openingTaunt
-  state.bannerTimerMs = BOSS_DIALOGUE_BANNER_MS
   showBossDialogue(state, 'intro', openingTaunt)
   highlightHudStat(state.feedback, {
     key: 'boss',
@@ -86,9 +83,8 @@ export function queueBossDesperation(state: GameRuntime, overflowDamage: number)
   state.boss.telegraphKind = null
   state.boss.telegraphMs = 0
   state.boss.telegraphTotalMs = 0
+  state.boss.telegraphMarkers = []
   state.boss.patternBag = []
-  state.stageBanner = `${getActiveStage(state).bossName} 终局火力`
-  state.bannerTimerMs = BOSS_DIALOGUE_BANNER_MS
   showBossDialogue(state, 'phase-break', desperationTaunt)
   pushHudMessage(state, 'Boss 切入濒死协议，攻击升级。', 'alert', 3400)
   pushFloatingLabel(state.feedback, {
@@ -156,6 +152,7 @@ export function resetBossDialogue(state: GameRuntime) {
   state.boss.phasePauseMs = 0
   state.boss.pendingPhaseBreak = null
   state.boss.phaseOverflowDamage = 0
+  state.boss.telegraphMarkers = []
   state.bossDialogue.visible = false
   state.bossDialogue.text = ''
   state.bossDialogue.ttlMs = 0

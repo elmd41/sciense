@@ -1,5 +1,6 @@
-﻿import { GAME_HEIGHT, GAME_WIDTH, OVERDRIVE_DURATION_MS, STAGE_QUESTION_COUNT } from '../config'
+import { GAME_HEIGHT, GAME_WIDTH, OVERDRIVE_DURATION_MS, STAGE_QUESTION_COUNT } from '../config'
 import { getWingmanWorldSlots } from '../playerCombat'
+import { PLAYER_MIN_Y } from '../config'
 import {
   getHudHighlightProgress,
   getInterpolatedHighlightValue,
@@ -18,8 +19,6 @@ import {
 } from '../runtime'
 import {
   getBossThreatLabel,
-  getForgeBlockedLaneXs,
-  getTitanBlockedLaneXs,
 } from '../bossPatterns'
 import { isBossDesperate, isBossPhaseBreaking } from '../bossPhase'
 import { DISPLAY_FONT, UI_FONT, withAlpha } from './shared'
@@ -139,6 +138,50 @@ function drawWarningColumn(
   ctx.stroke()
 }
 
+function drawWarningRow(
+  ctx: CanvasRenderingContext2D,
+  leftX: number,
+  rightX: number,
+  y: number,
+  height: number,
+  color: string,
+  alpha: number,
+  progress = 1,
+) {
+  const width = rightX - leftX
+  const glow = ctx.createLinearGradient(leftX, y, rightX, y)
+  glow.addColorStop(0, withAlpha(color, alpha * 0.1))
+  glow.addColorStop(0.5, withAlpha(color, alpha * 0.24))
+  glow.addColorStop(1, withAlpha(color, alpha * 0.1))
+  ctx.fillStyle = glow
+  ctx.beginPath()
+  ctx.roundRect(leftX, y - height / 2, width, height, 18)
+  ctx.fill()
+
+  ctx.fillStyle = withAlpha('#fff7e6', alpha * 0.08 + progress * 0.04)
+  ctx.beginPath()
+  ctx.roundRect(leftX + width * 0.08, y - height * 0.18, width * 0.84, height * 0.36, 8)
+  ctx.fill()
+
+  ctx.strokeStyle = withAlpha(color, alpha + 0.12)
+  ctx.lineWidth = 3.5
+  ctx.beginPath()
+  ctx.moveTo(leftX, y)
+  ctx.lineTo(rightX, y)
+  ctx.stroke()
+
+  ctx.strokeStyle = withAlpha('#fff7e6', alpha * 0.46 + progress * 0.12)
+  ctx.lineWidth = 1.5
+  ctx.beginPath()
+  ctx.moveTo(leftX + width * 0.12, y - height * 0.22)
+  ctx.lineTo(leftX + width * 0.12, y + height * 0.22)
+  ctx.moveTo(leftX + width * 0.48, y - height * 0.22)
+  ctx.lineTo(leftX + width * 0.48, y + height * 0.22)
+  ctx.moveTo(leftX + width * 0.84, y - height * 0.22)
+  ctx.lineTo(leftX + width * 0.84, y + height * 0.22)
+  ctx.stroke()
+}
+
 function drawChargeEmitter(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -193,6 +236,161 @@ function drawTargetReticle(
   ctx.lineTo(0, -radius * 0.66)
   ctx.moveTo(0, radius * 0.66)
   ctx.lineTo(0, radius * 1.7)
+  ctx.stroke()
+  ctx.restore()
+}
+
+function drawLightningCloud(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  color: string,
+  progress: number,
+  alpha = 1,
+) {
+  const glow = ctx.createRadialGradient(x, y, 12, x, y, 86)
+  glow.addColorStop(0, withAlpha('#f4fff9', 0.16 * alpha + progress * 0.14))
+  glow.addColorStop(0.42, withAlpha(color, 0.2 * alpha + progress * 0.16))
+  glow.addColorStop(1, withAlpha(color, 0))
+  ctx.fillStyle = glow
+  ctx.beginPath()
+  ctx.arc(x, y, 86, 0, Math.PI * 2)
+  ctx.fill()
+
+  ctx.fillStyle = withAlpha('#dfffe9', 0.22 * alpha + progress * 0.12)
+  ;[-44, -18, 12, 40].forEach((offset, index) => {
+    ctx.beginPath()
+    ctx.ellipse(x + offset, y + (index % 2 === 0 ? 6 : -8), 26, 17, 0, 0, Math.PI * 2)
+    ctx.fill()
+  })
+
+  ctx.strokeStyle = withAlpha('#f4fff9', 0.24 * alpha + progress * 0.18)
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.arc(x, y + 4, 34 + progress * 10, Math.PI * 0.2, Math.PI * 0.8)
+  ctx.stroke()
+}
+
+function drawStormZonePreview(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  color: string,
+  alpha: number,
+  progress: number,
+) {
+  const left = x - width / 2
+  const top = y - height / 2
+  const radius = 20
+  const fill = ctx.createLinearGradient(left, top, left, top + height)
+  fill.addColorStop(0, withAlpha(color, alpha * 0.16 + progress * 0.08))
+  fill.addColorStop(1, withAlpha(color, alpha * 0.08))
+  ctx.fillStyle = fill
+  ctx.beginPath()
+  ctx.roundRect(left, top, width, height, radius)
+  ctx.fill()
+
+  ctx.strokeStyle = withAlpha(color, alpha * 0.44 + progress * 0.18)
+  ctx.lineWidth = 4
+  ctx.beginPath()
+  ctx.roundRect(left, top, width, height, radius)
+  ctx.stroke()
+
+  ctx.strokeStyle = withAlpha('#f4fff9', alpha * 0.18 + progress * 0.14)
+  ctx.lineWidth = 2
+  ;[0.2, 0.46, 0.72].forEach((offset) => {
+    const yLine = top + height * offset
+    ctx.beginPath()
+    ctx.moveTo(left + 18, yLine)
+    ctx.lineTo(left + width - 18, yLine)
+    ctx.stroke()
+  })
+
+  ctx.strokeStyle = withAlpha(color, alpha * 0.2 + progress * 0.12)
+  ctx.lineWidth = 2
+  ;[0.18, 0.5, 0.82].forEach((offset) => {
+    const xLine = left + width * offset
+    ctx.beginPath()
+    ctx.moveTo(xLine, top + 14)
+    ctx.lineTo(xLine, top + height - 14)
+    ctx.stroke()
+  })
+}
+
+function drawStormZoneImpact(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  color: string,
+  alpha: number,
+) {
+  const left = x - width / 2
+  const top = y - height / 2
+  const radius = 20
+  const glow = ctx.createRadialGradient(x, y, 16, x, y, Math.max(width, height) * 0.72)
+  glow.addColorStop(0, withAlpha('#f4fff9', alpha * 0.2))
+  glow.addColorStop(0.42, withAlpha(color, alpha * 0.2))
+  glow.addColorStop(1, withAlpha(color, 0))
+  ctx.fillStyle = glow
+  ctx.beginPath()
+  ctx.roundRect(left - 10, top - 10, width + 20, height + 20, radius + 8)
+  ctx.fill()
+
+  ctx.strokeStyle = withAlpha('#f4fff9', alpha * 0.42)
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  ctx.roundRect(left, top, width, height, radius)
+  ctx.stroke()
+}
+
+function drawEnemyDroneCraft(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  accent: string,
+  hitFlashMs = 0,
+  alpha = 1,
+  scale = 1,
+) {
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.translate(x, y)
+  ctx.scale(scale, scale)
+
+  drawEngineGlow(ctx, 0, 10, 14, 10, accent, 0.84)
+  drawThrusterTrail(ctx, 0, 8, 5, 24, accent, 0)
+
+  ctx.fillStyle = hitFlashMs > 0 ? '#effff5' : '#122531'
+  ctx.beginPath()
+  ctx.moveTo(0, -22)
+  ctx.lineTo(18, -2)
+  ctx.lineTo(14, 18)
+  ctx.lineTo(0, 10)
+  ctx.lineTo(-14, 18)
+  ctx.lineTo(-18, -2)
+  ctx.closePath()
+  ctx.fill()
+
+  ctx.strokeStyle = withAlpha(accent, 0.86)
+  ctx.lineWidth = 2.5
+  ctx.stroke()
+
+  ctx.fillStyle = '#eafff1'
+  ctx.beginPath()
+  ctx.ellipse(0, -4, 5, 7, 0, 0, Math.PI * 2)
+  ctx.fill()
+
+  ctx.strokeStyle = withAlpha(accent, 0.34)
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.moveTo(-10, 2)
+  ctx.lineTo(10, 2)
+  ctx.moveTo(0, 4)
+  ctx.lineTo(0, 16)
   ctx.stroke()
   ctx.restore()
 }
@@ -666,6 +864,95 @@ export function drawBossTelegraph(ctx: CanvasRenderingContext2D, state: GameRunt
   ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT)
   drawChargeEmitter(ctx, bossX, bossY + 14, stage.accent, progress, state.boss.r * 0.42)
 
+  if (state.stageIndex === 1) {
+    state.boss.telegraphMarkers.forEach((marker) => {
+      if (marker.kind === 'vertical-lock') {
+        drawWarningColumn(
+          ctx,
+          marker.x,
+          marker.width,
+          marker.y,
+          marker.y2 ?? GAME_HEIGHT - 76,
+          marker.color,
+          alpha,
+          progress,
+        )
+        return
+      }
+
+      if (marker.kind === 'horizontal-lock') {
+        drawWarningRow(
+          ctx,
+          marker.x,
+          marker.x2 ?? GAME_WIDTH - 96,
+          marker.y,
+          marker.width,
+          marker.color,
+          alpha,
+          progress,
+        )
+        return
+      }
+
+      if (marker.kind === 'sweep') {
+        const trailColor = withAlpha(marker.color, alpha * 0.28)
+        ctx.strokeStyle = trailColor
+        ctx.lineWidth = marker.width + 18
+        ctx.beginPath()
+        ctx.moveTo(marker.x, marker.y)
+        ctx.lineTo(marker.x2 ?? marker.x, marker.y2 ?? marker.y)
+        ctx.stroke()
+
+        ctx.strokeStyle = withAlpha('#fff7e6', alpha * 0.44 + progress * 0.12)
+        ctx.lineWidth = 3
+        ctx.beginPath()
+        ctx.moveTo(marker.x, marker.y)
+        ctx.lineTo(marker.x2 ?? marker.x, marker.y2 ?? marker.y)
+        ctx.stroke()
+
+        const arrowX = marker.orientation === 'vertical' ? marker.x : (marker.x + (marker.x2 ?? marker.x)) * 0.5
+        const arrowY = marker.orientation === 'horizontal' ? marker.y : (marker.y + (marker.y2 ?? marker.y)) * 0.5
+        drawTargetReticle(ctx, arrowX, arrowY, '#fff7e6', progress, 18)
+      }
+    })
+    return
+  }
+
+  if (state.stageIndex === 2) {
+    const lightningMarkers = state.boss.telegraphMarkers.filter((marker) => marker.kind === 'lightning-target')
+    if (lightningMarkers.length > 0) {
+      drawLightningCloud(ctx, bossX, bossY - 16, '#9bfec9', progress, 0.92)
+      ctx.strokeStyle = withAlpha('#9bfec9', alpha * 0.24 + 0.06)
+      ctx.lineWidth = 5
+      ctx.beginPath()
+      ctx.moveTo(bossX, bossY + 24)
+      ctx.lineTo(bossX, PLAYER_MIN_Y - 26)
+      ctx.stroke()
+    }
+
+    state.boss.telegraphMarkers.forEach((marker) => {
+      if (marker.kind === 'drone-slot') {
+        drawTargetReticle(ctx, marker.x, marker.y, '#e6fff1', progress, 20)
+        drawEnemyDroneCraft(ctx, marker.x, marker.y, marker.color, 0, 0.36 + progress * 0.24, 0.92 + progress * 0.12)
+        return
+      }
+
+      if (marker.kind === 'lightning-target') {
+        drawStormZonePreview(
+          ctx,
+          marker.x,
+          marker.y,
+          marker.width,
+          marker.height ?? marker.width,
+          marker.color,
+          alpha * 0.9,
+          progress,
+        )
+      }
+    })
+    return
+  }
+
   if (state.boss.telegraphKind === 'sentinel-lock') {
     const lockX = state.boss.telegraphTargetX ?? playerX
     const lockY = state.boss.telegraphTargetY ?? (playerY - 16)
@@ -737,118 +1024,6 @@ export function drawBossTelegraph(ctx: CanvasRenderingContext2D, state: GameRunt
     return
   }
 
-  if (state.boss.telegraphKind === 'forge-fan') {
-    const impactY = GAME_HEIGHT - 154
-    const fan = ctx.createLinearGradient(bossX, bossY + 18, bossX, bossY + 340)
-    fan.addColorStop(0, `rgba(255, 193, 107, ${alpha * 0.3})`)
-    fan.addColorStop(0.45, `rgba(255, 193, 107, ${alpha * 0.16})`)
-    fan.addColorStop(1, 'rgba(255, 193, 107, 0)')
-    ctx.fillStyle = fan
-    ctx.beginPath()
-    ctx.moveTo(bossX, bossY + 18)
-    ctx.lineTo(bossX - 320, bossY + 340)
-    ctx.lineTo(bossX + 320, bossY + 340)
-    ctx.closePath()
-    ctx.fill()
-
-    ctx.strokeStyle = `rgba(255, 193, 107, ${alpha + 0.08})`
-    ctx.lineWidth = 3 + progress
-    ;[
-      [bossX - 78, bossY + 14, bossX - 180, impactY],
-      [bossX, bossY + 18, bossX, impactY + 14],
-      [bossX + 78, bossY + 14, bossX + 180, impactY],
-    ].forEach(([x1, y1, x2, y2]) => {
-      ctx.beginPath()
-      ctx.moveTo(x1, y1)
-      ctx.lineTo(x2, y2)
-      ctx.stroke()
-    })
-
-    ;[-180, 0, 180].forEach((offset, index) => {
-      drawTargetReticle(ctx, bossX + offset, impactY + (index === 1 ? 14 : 0), '#ffd8a0', progress, 18)
-    })
-    return
-  }
-
-  if (state.boss.telegraphKind === 'forge-columns') {
-    getForgeBlockedLaneXs(state).forEach((laneX) => {
-      drawWarningColumn(ctx, laneX, 58, bossY + 28, GAME_HEIGHT - 88, '#ffc16b', alpha, progress)
-    })
-    return
-  }
-
-  if (state.boss.telegraphKind === 'forge-barrage') {
-    ctx.fillStyle = `rgba(255, 193, 107, ${alpha * 0.18})`
-    ctx.beginPath()
-    ctx.moveTo(bossX - 110, bossY + 8)
-    ctx.lineTo(bossX - 360, bossY + 318)
-    ctx.lineTo(bossX + 30, bossY + 318)
-    ctx.closePath()
-    ctx.fill()
-    ctx.beginPath()
-    ctx.moveTo(bossX + 110, bossY + 8)
-    ctx.lineTo(bossX + 360, bossY + 318)
-    ctx.lineTo(bossX - 30, bossY + 318)
-    ctx.closePath()
-    ctx.fill()
-
-    ctx.strokeStyle = `rgba(255, 193, 107, ${alpha + 0.08})`
-    ctx.lineWidth = 3
-    ;[-1, 1].forEach((side) => {
-      ctx.beginPath()
-      ctx.moveTo(bossX + side * 108, bossY + 8)
-      ctx.lineTo(bossX + side * 320, bossY + 300)
-      ctx.stroke()
-    })
-    return
-  }
-
-  if (state.boss.telegraphKind === 'titan-grid') {
-    getTitanBlockedLaneXs(state).forEach((laneX) => {
-      drawWarningColumn(ctx, laneX, 46, bossY - 12, GAME_HEIGHT - 82, '#9bfec9', alpha, progress)
-    })
-    return
-  }
-
-  if (state.boss.telegraphKind === 'titan-pincer') {
-    const targetX = state.boss.telegraphTargetX ?? playerX
-    const targetY = state.boss.telegraphTargetY ?? (playerY - 18)
-    const pinchLeftX = Math.max(170, targetX - 96)
-    const pinchRightX = Math.min(GAME_WIDTH - 170, targetX + 96)
-    const pinchY = GAME_HEIGHT - 144
-    drawTargetReticle(ctx, targetX, targetY, '#e6fff1', progress, 22)
-    ctx.strokeStyle = `rgba(155, 254, 201, ${alpha + 0.04})`
-    ctx.lineWidth = 4
-    ;[
-      [bossX - 118, bossY + 6, pinchLeftX, pinchY],
-      [bossX + 118, bossY + 6, pinchRightX, pinchY],
-    ].forEach(([x1, y1, x2, y2]) => {
-      ctx.beginPath()
-      ctx.moveTo(x1, y1)
-      ctx.lineTo(x2, y2)
-      ctx.stroke()
-    })
-    drawWarningColumn(ctx, pinchLeftX, 30, bossY + 18, GAME_HEIGHT - 104, '#9bfec9', alpha, progress)
-    drawWarningColumn(ctx, pinchRightX, 30, bossY + 18, GAME_HEIGHT - 104, '#9bfec9', alpha, progress)
-    drawTargetReticle(ctx, pinchLeftX, pinchY, '#e6fff1', progress, 18)
-    drawTargetReticle(ctx, pinchRightX, pinchY, '#e6fff1', progress, 18)
-    return
-  }
-
-  if (state.boss.telegraphKind === 'titan-array') {
-    ;[-150, 0, 150, ...(isBossDesperate(state) ? [-280, 280] : [])].forEach((offset) => {
-      drawWarningColumn(
-        ctx,
-        bossX + offset,
-        offset === 0 ? 42 : 32,
-        bossY - 4,
-        GAME_HEIGHT - 90,
-        '#9bfec9',
-        alpha,
-        progress,
-      )
-    })
-  }
 }
 
 export function drawBossHazards(ctx: CanvasRenderingContext2D, state: GameRuntime) {
@@ -857,6 +1032,10 @@ export function drawBossHazards(ctx: CanvasRenderingContext2D, state: GameRuntim
   }
 
   state.bossHazards.forEach((hazard) => {
+    if ((hazard.delayMs ?? 0) > 0) {
+      return
+    }
+
     const life = Math.max(0, Math.min(1, hazard.ttlMs / Math.max(1, hazard.maxTtlMs)))
     const pulse = 0.65 + (Math.sin(state.clockMs / 80) + 1) * 0.18
 
@@ -875,6 +1054,53 @@ export function drawBossHazards(ctx: CanvasRenderingContext2D, state: GameRuntim
       ctx.beginPath()
       ctx.arc(x, y, radius * 0.52, 0, Math.PI * 2)
       ctx.stroke()
+    }
+
+    if (hazard.kind === 'column' && hazard.style === 'lightning') {
+      const height = hazard.height ?? 0
+      const left = hazard.x - hazard.width / 2
+      const top = hazard.y
+      const zonePulse = 0.64 + (Math.sin(state.clockMs / 54) + 1) * 0.16
+      const stormFill = ctx.createLinearGradient(left, top, left, top + height)
+      stormFill.addColorStop(0, withAlpha(hazard.color, 0.18 + life * 0.12))
+      stormFill.addColorStop(0.45, withAlpha(hazard.color, 0.32 + zonePulse * 0.16))
+      stormFill.addColorStop(1, withAlpha(hazard.color, 0.16 + life * 0.08))
+      ctx.fillStyle = stormFill
+      ctx.beginPath()
+      ctx.roundRect(left, top, hazard.width, height, 22)
+      ctx.fill()
+
+      ctx.strokeStyle = withAlpha(hazard.color, 0.72 + zonePulse * 0.12)
+      ctx.lineWidth = 4
+      ctx.beginPath()
+      ctx.roundRect(left, top, hazard.width, height, 22)
+      ctx.stroke()
+
+      ctx.strokeStyle = withAlpha('#f4fff9', 0.26 + zonePulse * 0.12)
+      ctx.lineWidth = 2
+      ;[0.18, 0.44, 0.7].forEach((offset) => {
+        const yLine = top + height * offset
+        ctx.beginPath()
+        ctx.moveTo(left + 14, yLine)
+        ctx.lineTo(left + hazard.width - 14, yLine)
+        ctx.stroke()
+      })
+
+      ;[0.16, 0.5, 0.84].forEach((offset) => {
+        const boltX = left + hazard.width * offset
+        ctx.strokeStyle = withAlpha('#f4fff9', 0.52 + zonePulse * 0.16)
+        ctx.lineWidth = 3
+        ctx.beginPath()
+        ctx.moveTo(boltX, top + 12)
+        ctx.lineTo(boltX + Math.sin(state.clockMs / 40 + offset * 8) * 10, top + height * 0.34)
+        ctx.lineTo(boltX - Math.sin(state.clockMs / 34 + offset * 10) * 12, top + height * 0.66)
+        ctx.lineTo(boltX + Math.sin(state.clockMs / 28 + offset * 12) * 8, top + height - 12)
+        ctx.stroke()
+      })
+
+      drawHazardBeacon(hazard.x, top, Math.max(24, hazard.width * 0.4), 0.34 + life * 0.18)
+      drawHazardBeacon(hazard.x, top + height, Math.max(26, hazard.width * 0.44), 0.28 + zonePulse * 0.18)
+      return
     }
 
     if (hazard.kind === 'column') {
@@ -936,6 +1162,84 @@ export function drawBossHazards(ctx: CanvasRenderingContext2D, state: GameRuntim
 
     const x2 = hazard.x2 ?? hazard.x
     const y2 = hazard.y2 ?? hazard.y
+
+    if (hazard.style === 'lightning') {
+      const impactRadius = Math.max(24, hazard.width * 0.92)
+      const boltPath = [
+        { x: hazard.x, y: hazard.y },
+        { x: hazard.x + Math.sin(state.clockMs / 44 + 0.6) * 20, y: hazard.y + (y2 - hazard.y) * 0.18 },
+        { x: hazard.x + Math.sin(state.clockMs / 38 + 1.4) * 14, y: hazard.y + (y2 - hazard.y) * 0.4 },
+        { x: hazard.x + Math.sin(state.clockMs / 34 + 2.1) * 22, y: hazard.y + (y2 - hazard.y) * 0.68 },
+        { x: x2, y: y2 },
+      ]
+
+      const columnGlow = ctx.createLinearGradient(hazard.x, hazard.y, x2, y2)
+      columnGlow.addColorStop(0, withAlpha(hazard.color, 0.1 + life * 0.08))
+      columnGlow.addColorStop(0.4, withAlpha(hazard.color, 0.26 + life * 0.16))
+      columnGlow.addColorStop(1, withAlpha(hazard.color, 0.12 + life * 0.08))
+      ctx.strokeStyle = columnGlow
+      ctx.lineWidth = hazard.width + 28
+      ctx.beginPath()
+      boltPath.forEach((point, index) => {
+        if (index === 0) {
+          ctx.moveTo(point.x, point.y)
+        } else {
+          ctx.lineTo(point.x, point.y)
+        }
+      })
+      ctx.stroke()
+
+      ctx.strokeStyle = withAlpha(hazard.color, 0.38 + pulse * 0.18)
+      ctx.lineWidth = hazard.width + 8
+      ctx.beginPath()
+      ctx.moveTo(hazard.x, hazard.y)
+      ctx.lineTo(x2, y2)
+      ctx.stroke()
+
+      ctx.strokeStyle = withAlpha(hazard.color, 0.8 + pulse * 0.08)
+      ctx.lineWidth = Math.max(8, hazard.width * 0.34)
+      ctx.beginPath()
+      boltPath.forEach((point, index) => {
+        if (index === 0) {
+          ctx.moveTo(point.x, point.y)
+        } else {
+          ctx.lineTo(point.x, point.y)
+        }
+      })
+      ctx.stroke()
+
+      ctx.strokeStyle = withAlpha('#f4fff9', 0.72 + pulse * 0.1)
+      ctx.lineWidth = 4
+      ctx.beginPath()
+      boltPath.forEach((point, index) => {
+        if (index === 0) {
+          ctx.moveTo(point.x, point.y)
+        } else {
+          ctx.lineTo(point.x, point.y)
+        }
+      })
+      ctx.stroke()
+
+      const impactGlow = ctx.createRadialGradient(x2, y2, 6, x2, y2, impactRadius * 2.2)
+      impactGlow.addColorStop(0, withAlpha('#f4fff9', 0.28 + pulse * 0.14))
+      impactGlow.addColorStop(0.34, withAlpha(hazard.color, 0.28 + life * 0.22))
+      impactGlow.addColorStop(1, withAlpha(hazard.color, 0))
+      ctx.fillStyle = impactGlow
+      ctx.beginPath()
+      ctx.arc(x2, y2, impactRadius * 2.2, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.strokeStyle = withAlpha('#f4fff9', 0.26 + pulse * 0.18)
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.arc(x2, y2, impactRadius + (1 - life) * 26, 0, Math.PI * 2)
+      ctx.stroke()
+
+      drawHazardBeacon(hazard.x, hazard.y, 28, 0.44 + life * 0.16)
+      drawHazardBeacon(x2, y2, 42, 0.54 + pulse * 0.14)
+      return
+    }
+
     const beamTravel = ((state.clockMs / 180) % 1)
     const nodeX = hazard.x + (x2 - hazard.x) * beamTravel
     const nodeY = hazard.y + (y2 - hazard.y) * beamTravel
@@ -979,6 +1283,51 @@ export function drawBossHazards(ctx: CanvasRenderingContext2D, state: GameRuntim
       const scanY = hazard.y + (y2 - hazard.y) * ((beamTravel + offset) % 1)
       drawHazardBeacon(scanX, scanY, Math.max(10, hazard.width * 0.44), 0.14 + pulse * 0.08)
     })
+  })
+}
+
+export function drawLightningTargets(ctx: CanvasRenderingContext2D, state: GameRuntime) {
+  if (state.scene !== 'battle' || state.lightningTargets.length === 0) {
+    return
+  }
+
+  const activeTargets = state.lightningTargets.filter((target) => !target.struck)
+  if (activeTargets.length > 0) {
+    const canopyProgress = 0.64 + (Math.sin(state.clockMs / 120) + 1) * 0.16
+    drawLightningCloud(ctx, state.boss.x, state.boss.y - 24, '#9bfec9', canopyProgress, 0.96)
+    ctx.strokeStyle = withAlpha('#9bfec9', 0.22 + canopyProgress * 0.12)
+    ctx.lineWidth = 5
+    ctx.beginPath()
+    ctx.moveTo(state.boss.x, state.boss.y + 24)
+    ctx.lineTo(state.boss.x, PLAYER_MIN_Y - 18)
+    ctx.stroke()
+  }
+
+  state.lightningTargets.forEach((target) => {
+    if (target.struck) {
+      const alpha = Math.min(1, target.impactMs / 260)
+      drawStormZoneImpact(ctx, target.x, target.y, target.width, target.height, '#9bfec9', alpha)
+      return
+    }
+
+    const progress = 1 - Math.max(0, target.strikeDelayMs) / Math.max(1, target.maxTtlMs)
+    drawStormZonePreview(ctx, target.x, target.y, target.width, target.height, '#9bfec9', 0.82, progress)
+  })
+}
+
+export function drawEnemyDrones(ctx: CanvasRenderingContext2D, state: GameRuntime) {
+  if (state.scene === 'menu' || state.scene === 'finale' || state.enemyDrones.length === 0) {
+    return
+  }
+
+  state.enemyDrones.forEach((drone) => {
+    const entranceProgress = drone.entranceMs > 0 ? 1 - drone.entranceMs / 420 : 1
+    const alpha = 0.32 + Math.max(0.4, entranceProgress) * 0.68
+    drawEnemyDroneCraft(ctx, drone.x, drone.y, '#9bfec9', drone.hitFlashMs, alpha, 0.92 + entranceProgress * 0.08)
+
+    if (drone.fireCooldownMs <= 360 && drone.entranceMs <= 0) {
+      drawTargetReticle(ctx, drone.x, drone.y + 4, '#e6fff1', 1 - drone.fireCooldownMs / 360, 14)
+    }
   })
 }
 
@@ -1596,4 +1945,3 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: GameRuntime) {
     ctx.textAlign = 'left'
   }
 }
-

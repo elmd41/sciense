@@ -27,6 +27,70 @@ Original prompt: 我现在觉得BOSS的攻击逻辑和攻击效果和攻击方�
     - `npm run build`
     - 官方 Playwright 客户端 smoke：`output/web-game/boss-dialogue-long-smoke`
     - 定向随机采样：`output/web-game/boss-dialogue-random-validation`
-  - 关键验证结论：
-    - 开场和濒死漫画在采样帧中都保持可见，剩余 TTL 明显高于旧版。
-    - `猎隼` 的开场台词 3 句已全部采样到，濒死台词在抽样中已验证随机切换。
+- 关键验证结论：
+  - 开场和濒死漫画在采样帧中都保持可见，剩余 TTL 明显高于旧版。
+  - `猎隼` 的开场台词 3 句已全部采样到，濒死台词在抽样中已验证随机切换。
+- 本轮继续推进第二、第三 Boss 重构，新增模块：
+  - `src/game/bossAttackPrimitives.ts`
+  - `src/game/bossStage2.ts`
+  - `src/game/bossStage3.ts`
+- 当前第二关 `重锤` 已按新方向接入：
+  - 锁区改成更多条激光区域，而不是单纯加粗。
+  - 横/竖锁区已扩成更密集的分段封锁。
+  - 扫射范围限制为约战场 `2/3`，不再横穿完整屏幕。
+  - Boss 本体恢复可见移动，不再长期钉在上中固定点。
+- 当前答题结果页规则已改：
+  - 答错后强制看 `5s`
+  - 答对后不再强制等待，可直接进入下一步
+- 本轮静态验证已跑：
+  - `npm run lint`
+  - `npm run build`
+- 追加了全屏不变形修复：
+  - `CanvasGame` 不再把 canvas 内部位图尺寸固定死在 `1600x900`，而是按真实视口和 DPR 动态重设。
+  - 新增 `src/game/viewport.ts`，渲染改成“全屏 backdrop + 居中等比 viewport”，因此战斗内容、Boss 模型和顶部 HUD 不会再被横向拉伸。
+  - 点击/拖拽坐标也已经切到 viewport 逆变换映射，避免全屏后输入和画面错位。
+- 追加了 canvas 原生弹窗样式统一：
+  - `drawStageIntro`、`drawStageClear`、`drawGameOver`、`drawQuestionHold`、`drawBanner` 已统一到深色玻璃面板语言。
+  - `drawRewardToast` 改成和答题卡同风格的强化接入横幅，并按 viewport 顶部对齐。
+  - `drawBossDialogue` 不再使用旧的白底漫画框，改成带尾巴的深色面板气泡，标签文案统一为 `BOSS 入场 / BOSS 升级`。
+  - `drawActionButton` 现在会真正使用传入的 `fill` 颜色，不同按钮语义终于能在画面上体现出来。
+- 本轮按用户要求未跑实机/Playwright，只做静态验证：
+  - `npm run lint`
+  - `npm run build`
+- 追加了一次 Boss 吐槽去重：
+  - 开场吐槽和 20% 濒死吐槽不再同步写入 `stageBanner`。
+  - 现在 Boss 相关台词只走 `bossDialogue` 漫画气泡，顶部横幅继续只给系统提示用，避免同一段文案在两个地方同时出现。
+  - 本次静态验证已跑：
+    - `npm run lint`
+    - `npm run build`
+- 追加了第二、第三 Boss 的特征重构修正：
+  - `重锤` 的横/纵锁区不再按玩家当前位置简单保留最近安全位，改成“分散安全口”生成器。
+  - `重锤` 现在使用更多、更窄的锁区线：纵向 `11` 列、横向 `8` 带，安全口默认分散，减少连续一大块封锁或整片底部无压力的情况。
+  - `中枢` 的雷击不再是 `2/3` 个点的独立雷柱，而是大面积区域雷暴：
+    - 以 `4 x 3` 战场网格生成雷区。
+    - `lightning-lock` 会覆盖大部分区域，只留下少量安全格。
+    - `chain-storm` 会按波次连锁引爆这些雷区，并在最后一波与小飞机联动。
+  - `lightningTargets` 现在携带 `width / height`，文本状态和渲染都改成真正的区域预警与区域落雷。
+  - `combat.ts` 已补上区域雷暴的 telegraph、落雷区和残余电场渲染，不再使用旧的一根根竖直雷柱视觉。
+- 本轮继续按用户要求只做静态验证：
+  - `npm run lint`
+  - `npm run build`
+- 追加了仓库级格式约束：
+  - 新增 `.editorconfig`
+  - 新增 `.gitattributes`
+  - 统一约定为 `UTF-8 无 BOM + LF`，避免后续再出现编码和换行混乱。
+- 追加了全屏布局调整：
+  - 移除了 `CanvasGame` 里原先按固定 `16:9` 居中的舞台容器约束。
+  - 画布现在直接铺满 `100vw x 100vh`，不再保留两侧装饰边框和留白区。
+  - `QuestionModal` 仍叠在同一层级之上，但底层战斗画面已改成真正全屏铺开。
+- 处理了一次文件格式清理：
+  - `src/game/rendering/combat.ts` 和 `src/game/config.ts` 统一成了无 BOM 的 UTF-8，并清掉了混合换行符。
+  - 这类问题会在 Windows 终端/编辑器里表现成“像多出很多空行”或读取中文时出现乱码。
+- 继续完成了你刚才的 4 个调整方向：
+  - `重锤` 的锁区不再是少量宽激光，已经改成更密的竖向/横向分区，同时单条宽度收窄。
+  - 玩家战场活动范围已扩大，边界从原先的下半场小框扩成更大的可移动区。
+  - `中枢` 雷击已加强：锁定点取样跟随新战场边界，伤害、持续和视觉冲击都上调。
+  - `生命上限 +5` 现在会同步恢复 `5` 点生命，并更新了反馈文案。
+- 本轮静态验证已跑：
+  - `npm run lint`
+  - `npm run build`

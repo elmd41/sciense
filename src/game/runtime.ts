@@ -10,7 +10,9 @@ import type {
 import {
   BOSS_HP_MULTIPLIER,
   GAME_WIDTH,
+  PLAYER_MAX_X,
   PLAYER_MAX_Y,
+  PLAYER_MIN_X,
   PLAYER_MIN_Y,
   PLAYER_Y,
   STAGE_INTRO_MS,
@@ -37,14 +39,22 @@ export type BossTelegraphKind =
   | 'sentinel-lock'
   | 'sentinel-scissors'
   | 'sentinel-drop'
-  | 'forge-fan'
-  | 'forge-columns'
-  | 'forge-barrage'
-  | 'titan-grid'
-  | 'titan-pincer'
-  | 'titan-array'
+  | 'forge-vertical-lock'
+  | 'forge-horizontal-lock'
+  | 'forge-sweep'
+  | 'titan-summon'
+  | 'titan-lightning-lock'
+  | 'titan-chain-storm'
   | null
 export type BossPattern = Exclude<BossTelegraphKind, null>
+export type TelegraphMarkerKind =
+  | 'vertical-lock'
+  | 'horizontal-lock'
+  | 'sweep'
+  | 'drone-slot'
+  | 'lightning-target'
+export type TelegraphMarkerOrientation = 'vertical' | 'horizontal'
+export type BossHazardStyle = 'laser' | 'sweep' | 'lightning'
 
 export interface Star {
   x: number
@@ -96,6 +106,7 @@ export interface BossState {
   telegraphTotalMs: number
   telegraphTargetX: number | null
   telegraphTargetY: number | null
+  telegraphMarkers: BossTelegraphMarker[]
   phasePauseMs: number
   pendingPhaseBreak: BossPhase | null
   phaseOverflowDamage: number
@@ -140,6 +151,23 @@ export interface WingmanBeam {
   temporary: boolean
 }
 
+export interface BossTelegraphMarker {
+  kind: TelegraphMarkerKind
+  x: number
+  y: number
+  x2?: number
+  y2?: number
+  width: number
+  height?: number
+  color: string
+  orientation?: TelegraphMarkerOrientation
+  delayMs?: number
+  vx?: number
+  vy?: number
+  slot?: number
+  chainIndex?: number
+}
+
 export interface BossHazard {
   kind: 'column' | 'beam'
   x: number
@@ -152,6 +180,41 @@ export interface BossHazard {
   maxTtlMs: number
   damage: number
   color: string
+  style?: BossHazardStyle
+  delayMs?: number
+  vx?: number
+  vy?: number
+}
+
+export interface EnemyDrone {
+  id: string
+  x: number
+  y: number
+  targetX: number
+  targetY: number
+  r: number
+  hp: number
+  maxHp: number
+  fireCooldownMs: number
+  entranceMs: number
+  slot: number
+  phaseScaled: boolean
+  hitFlashMs: number
+}
+
+export interface LightningTarget {
+  id: string
+  x: number
+  y: number
+  width: number
+  height: number
+  ttlMs: number
+  maxTtlMs: number
+  strikeDelayMs: number
+  chainIndex: number
+  struck: boolean
+  impactMs: number
+  syncFireOnResolve: boolean
 }
 
 export interface HudMessage {
@@ -188,6 +251,8 @@ export interface GameRuntime {
   bullets: Bullet[]
   wingmanBeams: WingmanBeam[]
   bossHazards: BossHazard[]
+  enemyDrones: EnemyDrone[]
+  lightningTargets: LightningTarget[]
   stars: Star[]
   pulses: Pulse[]
   session: SessionState
@@ -268,6 +333,7 @@ export function createBoss(stage: BossStage): BossState {
     telegraphTotalMs: 0,
     telegraphTargetX: null,
     telegraphTargetY: null,
+    telegraphMarkers: [],
     phasePauseMs: 0,
     pendingPhaseBreak: null,
     phaseOverflowDamage: 0,
@@ -328,6 +394,8 @@ export function createRuntime(): GameRuntime {
     bullets: [],
     wingmanBeams: [],
     bossHazards: [],
+    enemyDrones: [],
+    lightningTargets: [],
     stars: createStars(),
     pulses: [],
     session: createSession(),
@@ -490,6 +558,15 @@ export function addPulse(
   })
 }
 
+export function getPlayerArenaBounds() {
+  return {
+    minX: PLAYER_MIN_X,
+    maxX: PLAYER_MAX_X,
+    minY: PLAYER_MIN_Y,
+    maxY: PLAYER_MAX_Y,
+  }
+}
+
 export function startStage(state: GameRuntime, stageIndex: number, freshMission: boolean) {
   const stage = bossStages[stageIndex]
   state.scene = 'battle'
@@ -516,6 +593,8 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
   state.bullets = []
   state.wingmanBeams = []
   state.bossHazards = []
+  state.enemyDrones = []
+  state.lightningTargets = []
   state.pulses = []
   state.stageBanner = `${stageIndex + 1} / 3 ${stage.bossName}`
   state.bannerTimerMs = 2400

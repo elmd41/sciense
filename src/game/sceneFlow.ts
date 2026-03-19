@@ -8,7 +8,6 @@ import type {
   MissionQuestion,
   QuestionFlowReason,
 } from '../types/game'
-import { GAME_HEIGHT, GAME_WIDTH } from './config'
 import { createLoadingModalState, type ModalState } from './questionModalState'
 import { renderGame } from './render'
 import {
@@ -19,6 +18,7 @@ import {
   round,
   type GameRuntime,
 } from './runtime'
+import { getCanvasLogicalPoint } from './viewport'
 
 type QuestionBatchMode = 'boot' | 'background'
 
@@ -84,12 +84,10 @@ export function getCanvasPoint(
   clientX: number,
   clientY: number,
 ) {
-  const bounds = canvas.getBoundingClientRect()
-  const scaleX = GAME_WIDTH / bounds.width
-  const scaleY = GAME_HEIGHT / bounds.height
+  const point = getCanvasLogicalPoint(canvas, clientX, clientY)
   return {
-    x: (clientX - bounds.left) * scaleX,
-    y: (clientY - bounds.top) * scaleY,
+    x: point.x,
+    y: point.y,
   }
 }
 

@@ -69,7 +69,7 @@ const UPGRADE_DEFINITIONS: Record<UpgradeCardId, UpgradeCardDefinition> = {
   'max-hp': {
     id: 'max-hp',
     title: '生命上限 +5',
-    description: '仅提升生命上限，不直接恢复当前生命。',
+    description: '生命上限 +5，并同步恢复 5 点生命，不超过新的生命上限。',
     kindLabel: '永久',
     weight: 1,
   },
@@ -166,7 +166,7 @@ function getCardCurrentValue(runtime: GameRuntime, cardId: UpgradeCardId) {
     case 'wingman':
       return `当前伴飞 x${build.wingmanCount}`
     case 'max-hp':
-      return `当前上限 ${runtime.player.maxHp}`
+      return `当前生命 ${runtime.player.hp}/${runtime.player.maxHp}`
     case 'full-repair':
       return `当前生命 ${runtime.player.hp}/${runtime.player.maxHp}`
     case 'overdrive':
@@ -275,11 +275,12 @@ export function applyUpgradeCard(runtime: GameRuntime, cardId: UpgradeCardId) {
       break
     case 'max-hp':
       runtime.player.maxHp = clamp(runtime.player.maxHp + 5, BASE_PLAYER_MAX_HP, MAX_PLAYER_HP)
+      runtime.player.hp = clamp(runtime.player.hp + 5, 1, runtime.player.maxHp)
       bannerText = '生命上限提升'
-      hudText = `生命上限提升至 ${runtime.player.maxHp}`
+      hudText = `生命上限与生命同步 +5，当前 ${runtime.player.hp}/${runtime.player.maxHp}`
       pulseColor = '#ffd36c'
       pulseRadius = 72
-      rewardSubtitle = `生命上限提升至 ${runtime.player.maxHp}`
+      rewardSubtitle = `生命上限提升至 ${runtime.player.maxHp}，生命恢复到 ${runtime.player.hp}`
       break
     case 'full-repair':
       runtime.player.hp = runtime.player.maxHp
@@ -373,7 +374,7 @@ export function applyUpgradeCard(runtime: GameRuntime, cardId: UpgradeCardId) {
       pushFloatingLabel(runtime.feedback, {
         x: runtime.player.x,
         y: runtime.player.y - 84,
-        text: `生命上限提升至 ${runtime.player.maxHp}`,
+        text: '生命上限 +5 / 生命 +5',
         accent: pulseColor,
         ttlMs: 1100,
         emphasis: 'strong',
