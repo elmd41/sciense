@@ -2,6 +2,7 @@ import { buildFallbackQuestion, getFallbackFinale, getFallbackReaction } from '.
 import type { KnowledgeWave } from '../data/stages'
 import type {
   AdminBootstrap,
+  AdminKeyRotationResult,
   AiQuestionGenerationRequest,
   AiQuestionGenerationResult,
   AiHealthStatus,
@@ -20,6 +21,7 @@ import type {
 const AI_TIMEOUT_MS = 1500
 const AI_BATCH_TIMEOUT_MS = 65000
 const ADMIN_KEY_STORAGE_KEY = 'science-admin-key'
+let runtimeAdminKey = ''
 
 export class ApiError extends Error {
   status: number
@@ -31,17 +33,22 @@ export class ApiError extends Error {
   }
 }
 
+function clearLegacyAdminKeyStorage() {
+  try {
+    window.localStorage.removeItem(ADMIN_KEY_STORAGE_KEY)
+  } catch {
+    // Ignore storage access errors and keep the session key in memory only.
+  }
+}
+
 export function getStoredAdminKey() {
-  return window.localStorage.getItem(ADMIN_KEY_STORAGE_KEY)?.trim() ?? ''
+  clearLegacyAdminKeyStorage()
+  return runtimeAdminKey.trim()
 }
 
 export function setStoredAdminKey(value: string) {
-  const normalized = value.trim()
-  if (normalized) {
-    window.localStorage.setItem(ADMIN_KEY_STORAGE_KEY, normalized)
-    return
-  }
-  window.localStorage.removeItem(ADMIN_KEY_STORAGE_KEY)
+  clearLegacyAdminKeyStorage()
+  runtimeAdminKey = value.trim()
 }
 
 function getAdminHeaders(): HeadersInit {
@@ -157,6 +164,22 @@ export async function getGameBootstrap(): Promise<GameBootstrap> {
 
 export async function getAdminBootstrap(): Promise<AdminBootstrap> {
   return getJson<AdminBootstrap>('/api/admin/bootstrap', AI_BATCH_TIMEOUT_MS, getAdminHeaders())
+}
+
+export async function rotateAdminKey(
+  currentKey: string,
+  newKey: string,
+  confirmKey: string,
+): Promise<AdminKeyRotationResult> {
+  return requestAdminJson<AdminKeyRotationResult>(
+    '/api/admin/security/admin-key',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentKey, newKey, confirmKey }),
+    },
+    AI_BATCH_TIMEOUT_MS,
+  )
 }
 
 export async function getAiReaction(

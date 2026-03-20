@@ -462,6 +462,38 @@
   color: rgba(221, 238, 248, 0.72);
 }
 
+.dialogBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(2, 9, 16, 0.72);
+  backdrop-filter: blur(10px);
+}
+
+.dialog {
+  width: min(100%, 620px);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 22px;
+  border-radius: 26px;
+  border: 1px solid rgba(97, 243, 255, 0.14);
+  background:
+    radial-gradient(circle at top right, rgba(255, 164, 82, 0.1), transparent 32%),
+    linear-gradient(180deg, rgba(7, 20, 31, 0.96), rgba(4, 14, 22, 0.94));
+  box-shadow: 0 26px 80px rgba(0, 0, 0, 0.42);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 .spinner {
   display: inline-flex;
   width: 18px;
@@ -495,5 +527,9 @@
   .tabs {
     width: auto;
     margin: 14px 20px 0;
+  }
+
+  .dialog {
+    padding: 18px;
   }
 }

@@ -8,7 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import FileResponse
 
 from ..config import TTS_CACHE_DIR
-from ..security import require_admin_key
+from ..security import is_valid_admin_key, require_admin_key, update_admin_api_key
 from ..services.admin_audit_service import record_admin_write
 from ..services.admin_service import (
     activate_tts_profile,
@@ -59,6 +59,55 @@ def _queue_question_audio_refresh(
 @router.get('/bootstrap')
 async def get_admin_bootstrap() -> dict[str, Any]:
     return build_admin_bootstrap()
+
+
+@router.post('/security/admin-key')
+async def rotate_admin_key(payload: dict[str, Any]) -> dict[str, Any]:
+    current_key = str(payload.get('currentKey') or '').strip()
+    new_key = str(payload.get('newKey') or '').strip()
+    confirm_key = str(payload.get('confirmKey') or '').strip()
+
+    try:
+        if not is_valid_admin_key(current_key):
+            raise HTTPException(status_code=401, detail='Current admin key is invalid.')
+        if not new_key:
+            raise ValueError('New admin key cannot be empty.')
+        if new_key != confirm_key:
+            raise ValueError('New admin key confirmation does not match.')
+        if new_key == current_key:
+            raise ValueError('New admin key must be different from the current key.')
+
+        updated_at = update_admin_api_key(new_key)
+        record_admin_write(
+            'update_admin_key',
+            'system_config',
+            status='success',
+            detail={
+                'updatedAt': updated_at,
+                'storage': 'database',
+            },
+        )
+        return {
+            'ok': True,
+            'updatedAt': updated_at,
+            'storage': 'database',
+        }
+    except HTTPException as error:
+        record_admin_write(
+            'update_admin_key',
+            'system_config',
+            status='error',
+            detail={'message': error.detail},
+        )
+        raise
+    except ValueError as error:
+        record_admin_write(
+            'update_admin_key',
+            'system_config',
+            status='error',
+            detail={'message': str(error)},
+        )
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @router.post('/questions/import-defaults')

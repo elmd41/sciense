@@ -8,6 +8,7 @@ import {
   getAdminBootstrap,
   getStoredAdminKey,
   importDefaultQuestions,
+  rotateAdminKey,
   saveQuestion,
   saveTtsProfile,
   setStoredAdminKey,
@@ -30,6 +31,11 @@ type AdminTab = 'questions' | 'audio' | 'voice'
 type QuestionDraft = Omit<QuestionBankItem, 'id' | 'createdAt' | 'updatedAt'>
 type TtsProfileDraft = Omit<ManagedTtsProfile, 'id' | 'createdAt' | 'updatedAt'>
 type QuestionGeneratorDraft = AiQuestionGenerationRequest
+type AdminKeyChangeDraft = {
+  currentKey: string
+  newKey: string
+  confirmKey: string
+}
 
 const EDITOR_CHOICE_IDS = ['option-a', 'option-b', 'option-c'] as const
 const AUDIO_ROLES: QuestionAudioTextRole[] = ['correct_insight', 'wrong_explanation']
@@ -64,6 +70,7 @@ function buildEditorChoices(sourceChoices: Array<{ id: string; label: string; ta
 const emptyQuestionDraft = (): QuestionDraft => ({ code: '', topic: '', prompt: '', ...buildEditorChoices(), correctInsight: '', wrongExplanation: '', priority: 0, isActive: true, source: 'manual' })
 const emptyProfileDraft = (): TtsProfileDraft => ({ name: buildProfileInternalName({ voice: 'Cherry', model: 'qwen3-tts-flash', languageType: 'Chinese' }), provider: 'dashscope', model: 'qwen3-tts-flash', voice: 'Cherry', languageType: 'Chinese', instructions: '', promptOptimize: false, outputFormat: 'wav', isActive: false })
 const emptyGeneratorDraft = (): QuestionGeneratorDraft => ({ count: 3, topicHint: '' })
+const emptyAdminKeyChangeDraft = (): AdminKeyChangeDraft => ({ currentKey: '', newKey: '', confirmKey: '' })
 
 function buildQuestionDraft(question: QuestionBankItem | null): QuestionDraft {
   if (!question) return emptyQuestionDraft()
@@ -71,7 +78,7 @@ function buildQuestionDraft(question: QuestionBankItem | null): QuestionDraft {
 }
 
 function formatAuditAction(actionType: string) {
-  const labels: Record<string, string> = { create_question: '新建题目', update_question: '保存题目', delete_question: '删除题目', import_default_questions: '补默认题库', generate_questions: 'AI 入库', create_tts_profile: '新建音色', update_tts_profile: '保存音色', activate_tts_profile: '启用音色', preview_tts: '试听语音', sync_question_audio_batch: '批量补齐讲解', sync_question_audio_single: '单题重生成' }
+  const labels: Record<string, string> = { create_question: '新建题目', update_question: '保存题目', delete_question: '删除题目', import_default_questions: '补默认题库', generate_questions: 'AI 入库', create_tts_profile: '新建音色', update_tts_profile: '保存音色', activate_tts_profile: '启用音色', preview_tts: '试听语音', sync_question_audio_batch: '批量补齐讲解', sync_question_audio_single: '单题重生成', update_admin_key: '修改管理密钥' }
   return labels[actionType] ?? actionType
 }
 
@@ -94,6 +101,8 @@ export function AdminApp() {
   const [generatorDraft, setGeneratorDraft] = useState<QuestionGeneratorDraft>(emptyGeneratorDraft())
   const [previewText, setPreviewText] = useState('欢迎来到科技馆，请准备进入 AI 星舰馆长挑战站。')
   const [previewRecord, setPreviewRecord] = useState<TtsGenerationRecord | null>(null)
+  const [showAdminKeyDialog, setShowAdminKeyDialog] = useState(false)
+  const [adminKeyChangeDraft, setAdminKeyChangeDraft] = useState<AdminKeyChangeDraft>(emptyAdminKeyChangeDraft())
 
   async function loadAdmin(preferredQuestionId?: number | 'new', preferredProfileId?: number | 'new') {
     if (!getStoredAdminKey()) {
@@ -163,7 +172,7 @@ export function AdminApp() {
     if (!nextKey) return setMessage('请输入管理密钥。')
     setStoredAdminKey(nextKey)
     setAdminUnlocked(true)
-    setMessage('管理端正在同步。')
+    setMessage('正在使用新密钥解锁。')
   }
 
   function handleResetAdminKey() {
@@ -171,7 +180,34 @@ export function AdminApp() {
     setAdminUnlocked(false)
     setBootstrap(null)
     setAdminKeyDraft('')
-    setMessage('请输入管理密钥。')
+    setShowAdminKeyDialog(false)
+    setAdminKeyChangeDraft(emptyAdminKeyChangeDraft())
+    setMessage('请输入新的管理密钥。')
+  }
+
+  async function handleRotateAdminKey() {
+    const currentKey = adminKeyChangeDraft.currentKey.trim()
+    const newKey = adminKeyChangeDraft.newKey.trim()
+    const confirmKey = adminKeyChangeDraft.confirmKey.trim()
+
+    if (!currentKey || !newKey || !confirmKey) return setMessage('请完整填写当前密钥和两次新密钥。')
+    if (newKey !== confirmKey) return setMessage('两次输入的新密钥不一致。')
+    if (newKey === currentKey) return setMessage('新密钥不能与当前密钥相同。')
+
+    setSaving(true)
+    try {
+      await rotateAdminKey(currentKey, newKey, confirmKey)
+      setStoredAdminKey(newKey)
+      setAdminKeyDraft('')
+      setAdminKeyChangeDraft(emptyAdminKeyChangeDraft())
+      setShowAdminKeyDialog(false)
+      setMessage('管理密钥已更新，当前会话已切换到新密钥。')
+      await loadAdmin(selectedQuestionId, selectedProfileId)
+    } catch (error) {
+      setMessage(`修改管理密钥失败：${error instanceof Error ? error.message : '未知错误'}`)
+    } finally {
+      setSaving(false)
+    }
   }
 
   async function handleSaveQuestion() {
@@ -356,7 +392,8 @@ export function AdminApp() {
         </div>
         <div className={styles.navButtons}>
           <button type="button" className={styles.primaryButton} onClick={() => (window.location.href = '/')}>返回游戏端</button>
-          <button type="button" className={styles.ghostButton} onClick={handleResetAdminKey}>更换密钥</button>
+          <button type="button" className={styles.ghostButton} onClick={handleResetAdminKey}>重新输入密钥</button>
+          <button type="button" className={styles.ghostButton} onClick={() => { setAdminKeyChangeDraft(emptyAdminKeyChangeDraft()); setShowAdminKeyDialog(true) }}>修改系统密钥</button>
           <button type="button" className={styles.ghostButton} onClick={() => void loadAdmin(selectedQuestionId, selectedProfileId)}>刷新</button>
         </div>
         <div className={styles.stats}>
@@ -624,6 +661,38 @@ export function AdminApp() {
           </div>
         </section>
       </main>
+
+      {showAdminKeyDialog ? (
+        <div className={styles.dialogBackdrop} onClick={() => { if (!saving) { setShowAdminKeyDialog(false); setAdminKeyChangeDraft(emptyAdminKeyChangeDraft()) } }}>
+          <section className={styles.dialog} onClick={(event) => event.stopPropagation()}>
+            <div className={styles.panelTitleRow}>
+              <div>
+                <h3 className={styles.panelTitle}>修改管理密钥</h3>
+                <div className={styles.fieldHint}>保存后当前页会自动切到新密钥，旧密钥立即失效。</div>
+              </div>
+              <button type="button" className={styles.smallButton} disabled={saving} onClick={() => { setShowAdminKeyDialog(false); setAdminKeyChangeDraft(emptyAdminKeyChangeDraft()) }}>关闭</button>
+            </div>
+            <div className={styles.formGrid}>
+              <label className={styles.fieldWide}>
+                <span className={styles.label}>当前密钥</span>
+                <input className={styles.input} type="password" value={adminKeyChangeDraft.currentKey} onChange={(event) => setAdminKeyChangeDraft({ ...adminKeyChangeDraft, currentKey: event.target.value })} />
+              </label>
+              <label className={styles.field}>
+                <span className={styles.label}>新密钥</span>
+                <input className={styles.input} type="password" value={adminKeyChangeDraft.newKey} onChange={(event) => setAdminKeyChangeDraft({ ...adminKeyChangeDraft, newKey: event.target.value })} />
+              </label>
+              <label className={styles.field}>
+                <span className={styles.label}>确认新密钥</span>
+                <input className={styles.input} type="password" value={adminKeyChangeDraft.confirmKey} onChange={(event) => setAdminKeyChangeDraft({ ...adminKeyChangeDraft, confirmKey: event.target.value })} onKeyDown={(event) => { if (event.key === 'Enter') void handleRotateAdminKey() }} />
+              </label>
+            </div>
+            <div className={styles.dialogActions}>
+              <button type="button" className={styles.ghostButton} disabled={saving} onClick={() => { setShowAdminKeyDialog(false); setAdminKeyChangeDraft(emptyAdminKeyChangeDraft()) }}>取消</button>
+              <button type="button" className={styles.primaryButton} disabled={saving} onClick={() => void handleRotateAdminKey()}>保存新密钥</button>
+            </div>
+          </section>
+        </div>
+      ) : null}
     </div>
   )
 }

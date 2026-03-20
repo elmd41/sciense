@@ -257,6 +257,12 @@ export interface AdminWriteLog {
   createdAt: string
 }
 
+export interface AdminKeyRotationResult {
+  ok: boolean
+  updatedAt: string
+  storage: 'database'
+}
+
 export interface GameBootstrap {
   questionSeeds: Array<{
     id: string

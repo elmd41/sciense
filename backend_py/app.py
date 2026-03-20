@@ -11,12 +11,14 @@ from .api.game_routes import router as game_router
 from .api.routes import router
 from .config import CORS_ALLOWED_ORIGINS, MODEL, PROVIDER
 from .db import init_database
+from .security import seed_admin_key_if_missing
 from .services.admin_service import seed_default_content
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_database()
+    seed_admin_key_if_missing()
     seed_default_content()
     print(f'AI mission server ready provider={PROVIDER} model={MODEL}')
     yield

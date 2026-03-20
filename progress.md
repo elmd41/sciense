@@ -181,6 +181,38 @@ Original prompt: 我现在觉得BOSS的攻击逻辑和攻击效果和攻击方�
     - `/api/game/tts/speak`
     - `synthesizeGameSpeech`
     - `SpeechSynthesisUtterance`
+- 管理端密钥改为“仅当前页面内存有效”：
+  - 不再写入 `localStorage`，每次重新进入 `/admin` 都需要重新输入。
+  - 会主动清理旧版残留的 `science-admin-key` 本地存储，避免浏览器继续沿用旧密钥。
+  - 侧边按钮已从“更换密钥”改为“重新输入密钥”，锁回去后会要求输入新的密钥。
+- 本轮验证已跑：
+  - `npm run lint`
+  - `npm run build`
+  - Playwright 行为验证结果：
+    - 首次进入管理端：锁屏
+    - 旧 `localStorage` 遗留值：进入页后已被清空
+    - 输入密钥解锁：成功
+    - 刷新页面后：再次回到锁屏
+- 管理端“修改系统密钥”已从写 `.env` 切到写数据库：
+  - 后端新增 `app_settings` 表，管理密钥现存为 `app_settings.key = admin_api_key`。
+  - `.env` / `ADMIN_API_KEY` 现在只用于首次启动时的兜底导入；数据库已有值后，不再依赖 `.env` 变更。
+  - 管理端新增“修改系统密钥”浮层，要求输入当前密钥、新密钥和确认新密钥。
+  - 保存成功后，当前页面会立即切到新密钥继续工作，旧密钥立刻失效。
+- 本轮验证已跑：
+  - `python -m compileall backend_py`
+  - `npm run lint`
+  - `npm run build`
+  - Playwright UI 闭环：`output/web-game/admin-key-rotation-20260320`
+    - 原密钥登录成功
+    - 改成临时密钥后当前页不断线
+    - 新页使用新密钥可重新登录
+    - 再改回原密钥后原密钥恢复可用
+  - API 闭环验证：
+    - `rotateToTemp = 200`
+    - `oldKeyAfterRotate = 401`
+    - `newKeyAfterRotate = 200`
+    - `rotateBack = 200`
+    - `restoredOriginal = 200`
 - 管理端文案已明显压缩：
   - 去掉大段说明，改成状态、时间、按钮和少量标签。
 - 本轮验证已跑：
