@@ -91,6 +91,34 @@ def init_database() -> None:
               FOREIGN KEY(profile_id) REFERENCES tts_profiles(id) ON DELETE SET NULL
             );
 
+            CREATE TABLE IF NOT EXISTS question_tts_assets (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              question_id INTEGER NOT NULL,
+              profile_id INTEGER NOT NULL,
+              text_role TEXT NOT NULL,
+              text_hash TEXT NOT NULL,
+              cache_key TEXT,
+              status TEXT NOT NULL DEFAULT 'pending',
+              asset_path TEXT,
+              asset_url TEXT,
+              error_message TEXT,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL,
+              UNIQUE(question_id, profile_id, text_role),
+              FOREIGN KEY(question_id) REFERENCES question_bank(id) ON DELETE CASCADE,
+              FOREIGN KEY(profile_id) REFERENCES tts_profiles(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS admin_audit_log (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              action_type TEXT NOT NULL,
+              target_type TEXT NOT NULL,
+              target_id INTEGER,
+              status TEXT NOT NULL,
+              detail_json TEXT,
+              created_at TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_question_bank_active_priority
               ON question_bank(is_active, priority DESC, id ASC);
 
@@ -99,6 +127,15 @@ def init_database() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_tts_generations_created
               ON tts_generations(created_at DESC, id DESC);
+
+            CREATE INDEX IF NOT EXISTS idx_question_tts_assets_profile_status
+              ON question_tts_assets(profile_id, status, question_id, text_role);
+
+            CREATE INDEX IF NOT EXISTS idx_question_tts_assets_question
+              ON question_tts_assets(question_id, profile_id, text_role);
+
+            CREATE INDEX IF NOT EXISTS idx_admin_audit_log_created
+              ON admin_audit_log(created_at DESC, id DESC);
             '''
         )
 

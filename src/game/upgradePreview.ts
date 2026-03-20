@@ -4,7 +4,7 @@ import {
   OVERDRIVE_DURATION_MS,
   STAGE_QUESTION_COUNT,
 } from './config'
-import { firePlayerBurst, fireWingmanBurst } from './playerCombat'
+import { fireHunterMissiles, firePlayerBurst, fireWingmanBurst } from './playerCombat'
 import {
   BASE_PLAYER_HP,
   BASE_PLAYER_MAX_HP,
@@ -12,6 +12,7 @@ import {
 } from './playerBuild'
 import {
   createRuntime,
+  startBossPhase,
   startStage,
   type Bullet,
   type GameRuntime,
@@ -43,6 +44,7 @@ const PREVIEW_STAGE_INDEX_BY_CARD: Record<UpgradeCardId, number> = {
   overdrive: 1,
   'fire-rate': 0,
   damage: 1,
+  'hunter-missile': 2,
 }
 
 const PREVIEW_CYCLE_MS: Record<UpgradeCardId, number> = {
@@ -53,6 +55,7 @@ const PREVIEW_CYCLE_MS: Record<UpgradeCardId, number> = {
   overdrive: 1800,
   'fire-rate': 1600,
   damage: 1900,
+  'hunter-missile': 2200,
 }
 
 export interface UpgradePreviewScene {
@@ -67,6 +70,7 @@ export function createUpgradePreviewScene(cardId: UpgradeCardId): UpgradePreview
   const stageIndex = PREVIEW_STAGE_INDEX_BY_CARD[cardId]
   const runtime = createRuntime()
   startStage(runtime, stageIndex, true)
+  startBossPhase(runtime)
   runtime.scene = 'battle'
   runtime.stageIntroMs = 0
   runtime.questionGateIndex = STAGE_QUESTION_COUNT
@@ -128,7 +132,6 @@ function resetPreviewRuntime(scene: UpgradePreviewScene, elapsedMs: number) {
   runtime.questionPaused = false
   runtime.questionLoading = false
   runtime.questionReason = null
-  runtime.questionOverflowDamage = 0
   runtime.bannerTimerMs = 0
   runtime.stageBanner = ''
   runtime.hudMessage.ttlMs = 0
@@ -163,6 +166,7 @@ function resetPreviewRuntime(scene: UpgradePreviewScene, elapsedMs: number) {
   runtime.player.overdriveMs = 0
   runtime.player.fireCooldownMs = 0
   runtime.player.wingmanFireCooldownMs = 0
+  runtime.player.missileCooldownMs = 0
   runtime.player.hitFlashMs = 0
   runtime.player.invulnerableMs = 0
   runtime.player.facing = Math.sin(elapsedMs / 720) >= 0 ? 1 : -1
@@ -271,6 +275,14 @@ function applyPreviewVariant(scene: UpgradePreviewScene, phaseMs: number) {
         runtime.boss.hp = baseBossMaxHp - 42
       }
       break
+    case 'hunter-missile':
+      runtime.player.build.missileLevel = 2
+      addHunterMissileSequence(runtime, phaseMs, cycleMs, [360, 1320], 980)
+      if (hasRecentImpact(phaseMs, cycleMs, [360, 1320], 620, 220)) {
+        runtime.boss.hitFlashMs = 200
+        runtime.boss.hp = baseBossMaxHp - 30
+      }
+      break
   }
 }
 
@@ -314,6 +326,30 @@ function addWingmanBeamSequence(
       beam.ttlMs = Math.max(1, beam.maxTtlMs - ageMs)
     })
   })
+}
+
+function addHunterMissileSequence(
+  runtime: GameRuntime,
+  phaseMs: number,
+  cycleMs: number,
+  launchTimesMs: number[],
+  visibleForMs: number,
+) {
+  launchTimesMs.forEach((launchTimeMs) => {
+    const ageMs = getLoopAge(phaseMs, launchTimeMs, cycleMs)
+    if (ageMs > visibleForMs) {
+      return
+    }
+
+    const startIndex = runtime.bullets.length
+    fireHunterMissiles(runtime, {
+      x: runtime.boss.x,
+      y: runtime.boss.y + 18,
+    })
+    advancePlayerProjectiles(runtime.bullets.slice(startIndex), ageMs)
+  })
+
+  runtime.bullets = runtime.bullets.filter((bullet) => isPreviewBulletVisible(bullet))
 }
 
 function addPulseAtProgress(
@@ -430,6 +466,9 @@ function drawPreviewOverlay(
       break
     case 'wingman':
       drawBossBarOverlay(ctx, scene.runtime, '#61f3ff')
+      break
+    case 'hunter-missile':
+      drawBossBarOverlay(ctx, scene.runtime, '#b57cff')
       break
     default:
       break

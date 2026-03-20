@@ -10,6 +10,7 @@ import {
   BASE_PLAYER_MAX_HP,
   MAX_DAMAGE_LEVEL,
   MAX_FIRE_RATE_LEVEL,
+  MAX_MISSILE_LEVEL,
   MAX_PLAYER_HP,
   MAX_PROJECTILE_COUNT,
   MAX_WINGMAN_COUNT,
@@ -18,6 +19,7 @@ import {
   getWingmanBeamDamage,
   type PlayerBuildState,
 } from './playerBuild'
+import { PLAYER_ACCENT } from './playerPalette'
 import { addPulse, clamp, pushHudMessage, type GameRuntime } from './runtime'
 
 export type UpgradeCardId =
@@ -28,6 +30,7 @@ export type UpgradeCardId =
   | 'overdrive'
   | 'fire-rate'
   | 'damage'
+  | 'hunter-missile'
 
 export interface UpgradeCardDefinition {
   id: UpgradeCardId
@@ -90,7 +93,7 @@ const UPGRADE_DEFINITIONS: Record<UpgradeCardId, UpgradeCardDefinition> = {
   'fire-rate': {
     id: 'fire-rate',
     title: '速射核心',
-    description: '主炮冷却 -12ms，最多叠加到 3 层。',
+    description: '主炮冷却 -24ms，最多叠加到 3 层。',
     kindLabel: '永久',
     weight: 1,
     maxStacks: MAX_FIRE_RATE_LEVEL,
@@ -103,6 +106,14 @@ const UPGRADE_DEFINITIONS: Record<UpgradeCardId, UpgradeCardDefinition> = {
     weight: 1,
     maxStacks: MAX_DAMAGE_LEVEL,
   },
+  'hunter-missile': {
+    id: 'hunter-missile',
+    title: '追猎导弹',
+    description: '自动锁定最近威胁发射追踪导弹，最多叠加到 2 层。',
+    kindLabel: '永久',
+    weight: 1,
+    maxStacks: MAX_MISSILE_LEVEL,
+  },
 }
 
 const OFFER_ORDER: UpgradeCardId[] = [
@@ -113,6 +124,7 @@ const OFFER_ORDER: UpgradeCardId[] = [
   'overdrive',
   'fire-rate',
   'damage',
+  'hunter-missile',
 ]
 
 const FALLBACK_FILL_ORDER: UpgradeCardId[] = ['overdrive', 'full-repair']
@@ -154,6 +166,8 @@ function isCardAvailable(runtime: GameRuntime, cardId: UpgradeCardId) {
       return build.fireRateLevel < MAX_FIRE_RATE_LEVEL
     case 'damage':
       return build.damageLevel < MAX_DAMAGE_LEVEL
+    case 'hunter-missile':
+      return build.missileLevel < MAX_MISSILE_LEVEL
   }
 }
 
@@ -177,6 +191,8 @@ function getCardCurrentValue(runtime: GameRuntime, cardId: UpgradeCardId) {
       return build.wingmanCount > 0
         ? `主炮伤害 ${getMainFireDamage(build)} · 伴飞激光 ${getWingmanBeamDamage(build)}`
         : `主炮伤害 ${getMainFireDamage(build)} · 伴飞未解锁`
+    case 'hunter-missile':
+      return build.missileLevel > 0 ? `导弹齐射 x${build.missileLevel}` : '导弹模块未解锁'
   }
 }
 
@@ -198,6 +214,8 @@ function getCardStackLabel(runtime: GameRuntime, cardId: UpgradeCardId) {
       return `${build.fireRateLevel}/${MAX_FIRE_RATE_LEVEL}`
     case 'damage':
       return `${build.damageLevel}/${MAX_DAMAGE_LEVEL}`
+    case 'hunter-missile':
+      return `${build.missileLevel}/${MAX_MISSILE_LEVEL}`
   }
 }
 
@@ -254,9 +272,10 @@ export function applyUpgradeCard(runtime: GameRuntime, cardId: UpgradeCardId) {
   const previousProjectileCount = build.projectileCount
   const previousWingmanCount = build.wingmanCount
   const previousOverdriveMs = runtime.player.overdriveMs
+  const previousMissileLevel = build.missileLevel
   let bannerText = '强化完成'
   let hudText = '强化已接入机体。'
-  let pulseColor = '#61f3ff'
+  let pulseColor = PLAYER_ACCENT
   let pulseRadius = 64
   let rewardSubtitle = '战斗模块已切换至新配置'
 
@@ -310,6 +329,13 @@ export function applyUpgradeCard(runtime: GameRuntime, cardId: UpgradeCardId) {
       bannerText = '聚能弹头'
       hudText = `主炮伤害提升至 ${getMainFireDamage(build)}`
       rewardSubtitle = `主炮 ${getMainFireDamage(build)} · 伴飞激光 ${getWingmanBeamDamage(build)}`
+      break
+    case 'hunter-missile':
+      build.missileLevel = clamp(build.missileLevel + 1, 0, MAX_MISSILE_LEVEL)
+      runtime.player.missileCooldownMs = Math.min(runtime.player.missileCooldownMs, 480)
+      bannerText = '追猎导弹'
+      hudText = `追踪导弹提升到 x${build.missileLevel}`
+      rewardSubtitle = `自动追踪导弹提升到 x${build.missileLevel}`
       break
   }
 
@@ -447,6 +473,21 @@ export function applyUpgradeCard(runtime: GameRuntime, cardId: UpgradeCardId) {
         x: runtime.player.x,
         y: runtime.player.y - 84,
         text: `聚能 ${getMainFireDamage(build)} / ${getWingmanBeamDamage(build)}`,
+        accent: pulseColor,
+        emphasis: 'strong',
+      })
+      break
+    case 'hunter-missile':
+      highlightHudStat(runtime.feedback, {
+        key: 'projectile',
+        accent: pulseColor,
+        fromValue: previousMissileLevel,
+        toValue: build.missileLevel,
+      })
+      pushFloatingLabel(runtime.feedback, {
+        x: runtime.player.x,
+        y: runtime.player.y - 84,
+        text: `追猎导弹 x${build.missileLevel}`,
         accent: pulseColor,
         emphasis: 'strong',
       })

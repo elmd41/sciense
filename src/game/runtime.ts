@@ -10,6 +10,7 @@ import type {
 import {
   BOSS_HP_MULTIPLIER,
   GAME_WIDTH,
+  STAGE_MOB_KILLS_TARGET,
   PLAYER_MAX_X,
   PLAYER_MAX_Y,
   PLAYER_MIN_X,
@@ -17,8 +18,7 @@ import {
   PLAYER_Y,
   STAGE_INTRO_MS,
   STAGE_QUESTION_COUNT,
-  STAGE_QUESTION_HP_REMAINING_GATES,
-  STAGE_QUESTION_START_DELAY_MS,
+  STAGE_XP_PER_QUESTION,
 } from './config'
 import {
   createCombatFeedbackState,
@@ -30,11 +30,14 @@ import {
   createPlayerBuildState,
   type PlayerBuildState,
 } from './playerBuild'
+import { PLAYER_ACCENT } from './playerPalette'
 
 export type Scene = 'menu' | 'battle' | 'question' | 'stage-clear' | 'game-over' | 'finale'
 export type SignalMode = 'live' | 'fallback'
+export type StagePhase = 'mob' | 'boss'
 export type BossPhase = 'base' | 'desperation'
 export type BossDialogueKind = 'intro' | 'phase-break'
+export type StageEnemyKind = 'scout' | 'forge-buoy' | 'terminal-subunit'
 export type BossTelegraphKind =
   | 'sentinel-lock'
   | 'sentinel-scissors'
@@ -85,6 +88,7 @@ export interface PlayerState {
   overdriveMs: number
   fireCooldownMs: number
   wingmanFireCooldownMs: number
+  missileCooldownMs: number
   hitFlashMs: number
   invulnerableMs: number
   facing: -1 | 1
@@ -134,8 +138,8 @@ export interface Bullet {
   damage: number
   owner: 'player' | 'boss'
   ttlMs: number
-  shape?: 'pulse' | 'laser' | 'saw' | 'ember' | 'grid' | 'slug'
-  source?: 'player' | 'wingman'
+  shape?: 'pulse' | 'laser' | 'saw' | 'ember' | 'grid' | 'slug' | 'missile'
+  source?: 'player' | 'wingman' | 'missile'
   accent?: string
 }
 
@@ -186,6 +190,26 @@ export interface BossHazard {
   vy?: number
 }
 
+export interface StageEnemy {
+  id: string
+  kind: StageEnemyKind
+  x: number
+  y: number
+  targetX: number
+  targetY: number
+  vx: number
+  vy: number
+  r: number
+  hp: number
+  maxHp: number
+  fireCooldownMs: number
+  entranceMs: number
+  hitFlashMs: number
+  slot: number
+  stageScaled: boolean
+  patternClockMs: number
+}
+
 export interface EnemyDrone {
   id: string
   x: number
@@ -230,12 +254,21 @@ export interface GameRuntime {
   clockMs: number
   stageElapsedMs: number
   stageIntroMs: number
+  stageIntroChip: string
+  stageIntroTitle: string
+  stageIntroText: string
   stageIndex: number
+  stagePhase: StagePhase
   score: number
+  mobKills: number
+  stageXp: number
+  xpPerQuestion: number
+  mobKillsTarget: number
+  questionsTriggeredFromXp: number
+  mobSpawned: number
+  mobSpawnCooldownMs: number
   questionGateIndex: number
   questionTriggerPending: boolean
-  questionTriggerHpFloor: number
-  questionOverflowDamage: number
   questionSeedPool: KnowledgeWave[]
   questionSeedDeck: KnowledgeWave[]
   questionSeedQueue: KnowledgeWave[]
@@ -248,6 +281,7 @@ export interface GameRuntime {
   questionReason: QuestionFlowReason | null
   player: PlayerState
   boss: BossState
+  enemies: StageEnemy[]
   bullets: Bullet[]
   wingmanBeams: WingmanBeam[]
   bossHazards: BossHazard[]
@@ -302,13 +336,14 @@ export function createPlayer(): PlayerState {
     targetX: GAME_WIDTH / 2,
     y: PLAYER_Y,
     targetY: PLAYER_Y,
-    r: 36,
+    r: 32,
     hp: BASE_PLAYER_HP,
     maxHp: BASE_PLAYER_MAX_HP,
     build: createPlayerBuildState(),
     overdriveMs: 0,
     fireCooldownMs: 132,
     wingmanFireCooldownMs: 180,
+    missileCooldownMs: 900,
     hitFlashMs: 0,
     invulnerableMs: 0,
     facing: 1,
@@ -320,7 +355,7 @@ export function createBoss(stage: BossStage): BossState {
   return {
     x: GAME_WIDTH / 2,
     y: 176,
-    r: 108,
+    r: 96,
     hp: scaledHp,
     maxHp: scaledHp,
     phase: 'base',
@@ -373,12 +408,21 @@ export function createRuntime(): GameRuntime {
     clockMs: 0,
     stageElapsedMs: 0,
     stageIntroMs: 0,
+    stageIntroChip: '',
+    stageIntroTitle: '',
+    stageIntroText: '',
     stageIndex: 0,
+    stagePhase: 'mob',
     score: 0,
+    mobKills: 0,
+    stageXp: 0,
+    xpPerQuestion: STAGE_XP_PER_QUESTION,
+    mobKillsTarget: STAGE_MOB_KILLS_TARGET,
+    questionsTriggeredFromXp: 0,
+    mobSpawned: 0,
+    mobSpawnCooldownMs: 0,
     questionGateIndex: 0,
     questionTriggerPending: false,
-    questionTriggerHpFloor: 0,
-    questionOverflowDamage: 0,
     questionSeedPool: getQuestionSeedPool(),
     questionSeedDeck: [],
     questionSeedQueue: [],
@@ -391,6 +435,7 @@ export function createRuntime(): GameRuntime {
     questionReason: null,
     player: createPlayer(),
     boss: createBoss(bossStages[0]),
+    enemies: [],
     bullets: [],
     wingmanBeams: [],
     bossHazards: [],
@@ -410,7 +455,7 @@ export function createRuntime(): GameRuntime {
     redeployMs: 0,
     pointerDown: false,
     impactFlashMs: 0,
-    impactFlashColor: '#61f3ff',
+    impactFlashColor: PLAYER_ACCENT,
     cameraShakeMs: 0,
     cameraShakePower: 0,
     feedback: createCombatFeedbackState(),
@@ -452,40 +497,34 @@ export function getQuestionGateCount() {
   return STAGE_QUESTION_COUNT
 }
 
-export function getNextQuestionGateType(state: GameRuntime): 'time' | 'hp' | null {
-  if (state.questionGateIndex >= STAGE_QUESTION_COUNT) {
+export function getNextQuestionXpTarget(state: GameRuntime): number | null {
+  if (state.questionsTriggeredFromXp >= STAGE_QUESTION_COUNT) {
     return null
   }
 
-  return state.questionGateIndex === 0 ? 'time' : 'hp'
+  return (state.questionsTriggeredFromXp + 1) * state.xpPerQuestion
 }
 
-export function getNextQuestionThresholdHp(state: GameRuntime): number {
-  const hpGateIndex = state.questionGateIndex - 1
-  const nextRemainingHpGate = STAGE_QUESTION_HP_REMAINING_GATES[hpGateIndex]
-  if (nextRemainingHpGate === undefined) {
-    return 0
-  }
-
-  return state.boss.maxHp * nextRemainingHpGate
-}
-
-export function getNextQuestionThresholdPercent(state: GameRuntime): number | null {
-  const hpGateIndex = state.questionGateIndex - 1
-  const nextRemainingHpGate = STAGE_QUESTION_HP_REMAINING_GATES[hpGateIndex]
-  if (nextRemainingHpGate === undefined) {
+export function getXpToNextQuestion(state: GameRuntime): number | null {
+  const nextTarget = getNextQuestionXpTarget(state)
+  if (nextTarget === null) {
     return null
   }
 
-  return Math.round(nextRemainingHpGate * 100)
+  return Math.max(0, nextTarget - state.stageXp)
 }
 
-export function getNextQuestionDelayRemainingMs(state: GameRuntime): number | null {
-  if (getNextQuestionGateType(state) !== 'time') {
+export function getXpSegmentProgress(state: GameRuntime) {
+  const nextTarget = getNextQuestionXpTarget(state)
+  if (nextTarget === null) {
     return null
   }
 
-  return Math.max(0, STAGE_QUESTION_START_DELAY_MS - state.stageElapsedMs)
+  const segmentFloor = state.questionsTriggeredFromXp * state.xpPerQuestion
+  return {
+    current: Math.max(0, state.stageXp - segmentFloor),
+    total: state.xpPerQuestion,
+  }
 }
 
 export function getFallbackQuestionSeed(state: GameRuntime): KnowledgeWave | null {
@@ -571,16 +610,21 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
   const stage = bossStages[stageIndex]
   state.scene = 'battle'
   state.stageIndex = stageIndex
+  state.stagePhase = 'mob'
   state.stageElapsedMs = 0
   state.stageIntroMs = STAGE_INTRO_MS
+  state.stageIntroChip = `第 ${stageIndex + 1} 阶段`
+  state.stageIntroTitle = '前哨清扫'
+  state.stageIntroText = stage.mobIntro
+  state.mobKills = 0
+  state.stageXp = 0
+  state.xpPerQuestion = STAGE_XP_PER_QUESTION
+  state.mobKillsTarget = STAGE_MOB_KILLS_TARGET
+  state.questionsTriggeredFromXp = 0
+  state.mobSpawned = 0
+  state.mobSpawnCooldownMs = 420
   state.questionGateIndex = 0
   state.questionTriggerPending = false
-  state.questionTriggerHpFloor = getNextQuestionThresholdHp({
-    ...state,
-    boss: createBoss(stage),
-    questionGateIndex: 0,
-  })
-  state.questionOverflowDamage = 0
   state.questionPaused = false
   state.questionLoading = false
   state.questionBootLoading = false
@@ -589,15 +633,15 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
   state.questionReason = null
   state.redeployMs = 0
   state.boss = createBoss(stage)
-  state.questionTriggerHpFloor = getNextQuestionThresholdHp(state)
+  state.enemies = []
   state.bullets = []
   state.wingmanBeams = []
   state.bossHazards = []
   state.enemyDrones = []
   state.lightningTargets = []
   state.pulses = []
-  state.stageBanner = `${stageIndex + 1} / 3 ${stage.bossName}`
-  state.bannerTimerMs = 2400
+  state.stageBanner = ''
+  state.bannerTimerMs = 0
   state.impactFlashMs = 0
   state.cameraShakeMs = 0
   state.cameraShakePower = 0
@@ -610,6 +654,7 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
   state.player.facing = 1
   state.player.fireCooldownMs = 90
   state.player.wingmanFireCooldownMs = 180
+  state.player.missileCooldownMs = 900
   state.player.hitFlashMs = 0
   state.player.invulnerableMs = 800
 
@@ -632,17 +677,55 @@ export function startStage(state: GameRuntime, stageIndex: number, freshMission:
   }
 
   state.session.currentStage = stageIndex + 1
-  state.boss.fireCooldownMs =
-    stageIndex === 0
-      ? 2200
-      : stageIndex === 1
-        ? 1500
-        : 1100
-  pushHudMessage(state, stage.intro, 'watchful', 4200)
+  state.boss.fireCooldownMs = 2200
+  pushHudMessage(state, stage.mobIntro, 'watchful', 4200)
 }
 
 export function startMission(state: GameRuntime) {
   startStage(state, 0, true)
+}
+
+export function startBossPhase(state: GameRuntime) {
+  const stage = getActiveStage(state)
+
+  state.stagePhase = 'boss'
+  state.stageElapsedMs = 0
+  state.stageIntroMs = STAGE_INTRO_MS
+  state.stageIntroChip = 'Boss 入场'
+  state.stageIntroTitle = stage.bossName
+  state.stageIntroText = stage.bossIntro
+  state.redeployMs = 0
+  state.questionTriggerPending = false
+  state.questionPaused = false
+  state.questionLoading = false
+  state.questionReason = null
+  state.mobSpawnCooldownMs = 0
+  state.enemies = []
+  state.bullets = []
+  state.wingmanBeams = []
+  state.bossHazards = []
+  state.enemyDrones = []
+  state.lightningTargets = []
+  state.feedback = createCombatFeedbackState()
+  state.bossDialogue = createBossDialogueState()
+  state.boss = createBoss(stage)
+  state.boss.fireCooldownMs =
+    state.stageIndex === 0
+      ? 2200
+      : state.stageIndex === 1
+        ? 1500
+        : 1100
+  state.player.x = GAME_WIDTH / 2
+  state.player.targetX = GAME_WIDTH / 2
+  state.player.y = clamp(PLAYER_Y, PLAYER_MIN_Y, PLAYER_MAX_Y)
+  state.player.targetY = state.player.y
+  state.player.facing = 1
+  state.player.hitFlashMs = 0
+  state.player.invulnerableMs = 900
+  state.player.missileCooldownMs = 900
+  state.stageBanner = ''
+  state.bannerTimerMs = 0
+  pushHudMessage(state, stage.bossIntro, 'alert', 4200)
 }
 
 function shuffleKnowledgeWaves(waves: KnowledgeWave[]) {

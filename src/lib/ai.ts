@@ -13,6 +13,7 @@ import type {
   MissionQuestion,
   QuestionRequestContext,
   SessionState,
+  SpeechPlaybackRecord,
   TtsGenerationRecord,
 } from '../types/game'
 
@@ -316,13 +317,47 @@ export async function synthesizeTtsPreview(
   )
 }
 
-export async function synthesizeGameSpeech(
-  text: string,
+export async function syncQuestionAudioAsset(questionId: number): Promise<{ questionId: number; assets: unknown[] }> {
+  return requestAdminJson<{ questionId: number; assets: unknown[] }>(
+    `/api/admin/questions/${questionId}/audio/sync`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force: true }),
+    },
+    AI_BATCH_TIMEOUT_MS,
+  )
+}
+
+export async function syncAllQuestionAudioAssets(
+  questionIds?: number[],
+): Promise<{ ok: boolean; profileId: number; questionIds: number[]; prepared: number }> {
+  return requestAdminJson<{ ok: boolean; profileId: number; questionIds: number[]; prepared: number }>(
+    '/api/admin/tts/question-audio/sync',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        force: true,
+        questionIds,
+      }),
+    },
+    AI_BATCH_TIMEOUT_MS,
+  )
+}
+
+export async function fetchQuestionSpeechAsset(
+  questionBankId: number,
+  textRole: 'correct_insight' | 'wrong_explanation',
   contextTag = 'gameplay',
-): Promise<TtsGenerationRecord> {
-  return postJson<TtsGenerationRecord>(
-    '/api/game/tts/speak',
-    { text, contextTag },
+): Promise<SpeechPlaybackRecord> {
+  return postJson<SpeechPlaybackRecord>(
+    '/api/game/tts/question-audio',
+    {
+      contextTag,
+      questionId: questionBankId,
+      textRole,
+    },
     AI_BATCH_TIMEOUT_MS,
   )
 }

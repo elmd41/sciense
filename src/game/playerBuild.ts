@@ -3,6 +3,7 @@ export interface PlayerBuildState {
   wingmanCount: number
   fireRateLevel: number
   damageLevel: number
+  missileLevel: number
 }
 
 export interface WingmanSlot {
@@ -20,6 +21,7 @@ export const MAX_PROJECTILE_COUNT = 4
 export const MAX_WINGMAN_COUNT = 2
 export const MAX_FIRE_RATE_LEVEL = 3
 export const MAX_DAMAGE_LEVEL = 3
+export const MAX_MISSILE_LEVEL = 2
 
 export const OVERDRIVE_PROJECTILE_BONUS = 2
 export const OVERDRIVE_WINGMAN_BONUS = 2
@@ -27,8 +29,8 @@ export const WINGMAN_BEAM_DAMAGE_MULTIPLIER = 3
 
 export const BASE_MAIN_FIRE_DAMAGE = 3
 export const BASE_WINGMAN_DAMAGE = 2
-export const BASE_MAIN_FIRE_COOLDOWN_MS = 182
-export const FIRE_RATE_STEP_MS = 12
+export const BASE_MAIN_FIRE_COOLDOWN_MS = 206
+export const FIRE_RATE_STEP_MS = 24
 
 const PERMANENT_WINGMAN_LAYOUTS: Record<number, WingmanSlot[]> = {
   0: [],
@@ -50,6 +52,7 @@ export function createPlayerBuildState(): PlayerBuildState {
     wingmanCount: 0,
     fireRateLevel: 0,
     damageLevel: 0,
+    missileLevel: 0,
   }
 }
 

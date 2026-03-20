@@ -53,7 +53,12 @@ export function isBossActionLocked(state: GameRuntime) {
 }
 
 export function maybeStartOpeningTaunt(state: GameRuntime) {
-  if (state.scene !== 'battle' || state.stageIntroMs > 0 || state.boss.openingTauntPlayed) {
+  if (
+    state.scene !== 'battle' ||
+    state.stagePhase !== 'boss' ||
+    state.stageIntroMs > 0 ||
+    state.boss.openingTauntPlayed
+  ) {
     return
   }
 
@@ -85,6 +90,11 @@ export function queueBossDesperation(state: GameRuntime, overflowDamage: number)
   state.boss.telegraphTotalMs = 0
   state.boss.telegraphMarkers = []
   state.boss.patternBag = []
+  state.bullets = []
+  state.wingmanBeams = []
+  state.bossHazards = []
+  state.lightningTargets = []
+  state.feedback.wingmanCharges = []
   showBossDialogue(state, 'phase-break', desperationTaunt)
   pushHudMessage(state, 'Boss 切入濒死协议，攻击升级。', 'alert', 3400)
   pushFloatingLabel(state.feedback, {
@@ -118,7 +128,7 @@ export function collectBossPhaseOverflowDamage(state: GameRuntime, dtMs: number)
     }
   }
 
-  if (state.boss.pendingPhaseBreak !== 'desperation' || state.bossDialogue.visible) {
+  if (state.boss.pendingPhaseBreak !== 'desperation' || state.boss.phasePauseMs > 0) {
     return 0
   }
 

@@ -180,6 +180,7 @@ export function drawMenu(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   drawBoss(ctx, {
     ...state,
     scene: 'battle',
+    stagePhase: 'boss',
     stageIndex: previewStageIndex,
     boss: {
       ...createBoss(previewStage),

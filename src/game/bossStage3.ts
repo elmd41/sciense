@@ -387,20 +387,49 @@ export function tryDamageEnemyDrone(
     return null
   }
 
-  hitDrone.hp = Math.max(0, hitDrone.hp - damage)
-  hitDrone.hitFlashMs = 140
-  addPulse(state, hitDrone.x, hitDrone.y, '#9bfec9', hitDrone.hp <= 0 ? 44 : 24)
+  return applyDamageToEnemyDrone(state, hitDrone, damage)
+}
+
+function applyDamageToEnemyDrone(
+  state: GameRuntime,
+  drone: GameRuntime['enemyDrones'][number],
+  damage: number,
+) {
+  drone.hp = Math.max(0, drone.hp - damage)
+  drone.hitFlashMs = 140
+  addPulse(state, drone.x, drone.y, '#9bfec9', drone.hp <= 0 ? 44 : 24)
   const result = {
-    x: hitDrone.x,
-    y: hitDrone.y,
-    destroyed: hitDrone.hp <= 0,
+    id: drone.id,
+    x: drone.x,
+    y: drone.y,
+    destroyed: drone.hp <= 0,
   }
 
-  if (hitDrone.hp <= 0) {
-    state.enemyDrones = state.enemyDrones.filter((drone) => drone.id !== hitDrone.id)
+  if (drone.hp <= 0) {
+    state.enemyDrones = state.enemyDrones.filter((candidate) => candidate.id !== drone.id)
   }
 
   return result
+}
+
+export function damageEnemyDronesInRadius(
+  state: GameRuntime,
+  x: number,
+  y: number,
+  radius: number,
+  damage: number,
+  excludeId?: string,
+) {
+  const targets = state.enemyDrones.filter((drone) => {
+    if (drone.id === excludeId) {
+      return false
+    }
+
+    const hitRadius = drone.r + radius
+    return distanceSq(drone.x, drone.y, x, y) <= hitRadius * hitRadius
+  })
+
+  return targets.map((drone) => applyDamageToEnemyDrone(state, drone, damage))
 }
 
 export function updateLightningTargets(state: GameRuntime, dtMs: number) {

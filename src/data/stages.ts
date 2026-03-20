@@ -8,6 +8,7 @@ export interface KnowledgeChoice {
 
 export interface KnowledgeWave {
   id: string
+  questionBankId?: number
   topic: string
   prompt: string
   correctId: string
@@ -26,7 +27,8 @@ export interface BossStage {
   bossTitle: string
   accent: string
   maxHp: number
-  intro: string
+  mobIntro: string
+  bossIntro: string
   openingTaunts: string[]
   desperationTaunts: string[]
   desperationThreshold?: number
@@ -40,7 +42,8 @@ export const bossStages: BossStage[] = [
     bossTitle: '高速截击机',
     accent: '#61f3ff',
     maxHp: 150,
-    intro: '猎隼已经切入封锁轨道，先拆掉它的锁定火力。',
+    mobIntro: '高速侦察机群已经切入轨道，先清理前哨机，再逼出猎隼本体。',
+    bossIntro: '猎隼已经切入封锁轨道，准备拆掉它的锁定火力。',
     openingTaunts: [
       '馆藏机体，也想追上我？先别被我甩出航道。',
       '想拦我？先抓稳你的机翼，别连尾焰都看不清。',
@@ -105,7 +108,8 @@ export const bossStages: BossStage[] = [
     bossTitle: '熔炉压制舰',
     accent: '#ffc16b',
     maxHp: 260,
-    intro: '重锤正在展开激光封区，先找出唯一安全带，再压住输出节奏。',
+    mobIntro: '熔炉浮标正在试射封线激光，先拆掉前哨压制网，再迎击重锤。',
+    bossIntro: '重锤正在展开激光封区，先找出唯一安全带，再压住输出节奏。',
     openingTaunts: [
       '这条航道已经锁死，站错一步，你就会被整条熔线切开。',
       '别乱晃。我的激光墙会把安全区一层层压到你脚下。',
@@ -170,7 +174,8 @@ export const bossStages: BossStage[] = [
     bossTitle: '终端控制体',
     accent: '#9bfec9',
     maxHp: 420,
-    intro: '中枢已接管空域，注意清理召唤小机，并提前离开随机雷击锁定区。',
+    mobIntro: '终端子机正在接管空域，先拆掉前哨编队，再迎击中枢本体。',
+    bossIntro: '中枢已接管空域，注意清理召唤小机，并提前离开雷暴接管区。',
     openingTaunts: [
       '终端接管完成。小机群会先逼你走位，雷击再收掉你的落点。',
       '你只要慢半拍，我的召唤阵列和落雷就会把整片空域一起封死。',

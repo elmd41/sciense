@@ -11,6 +11,7 @@ import {
   drawPulses,
   drawWingmanBeams,
 } from './rendering/combat'
+import { drawStageEnemies } from './rendering/stageEnemies'
 import { getCameraOffset } from './feedback'
 import { drawMenu } from './rendering/menu'
 import { drawBossDialogue } from './rendering/bossDialogue'
@@ -82,11 +83,17 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   ctx.save()
   ctx.translate(cameraOffset.x, cameraOffset.y)
   drawBackground(ctx, state)
-  drawBossTelegraph(ctx, state)
+  if (state.stagePhase === 'boss') {
+    drawBossTelegraph(ctx, state)
+  }
   drawLightningTargets(ctx, state)
   drawBossHazards(ctx, state)
-  drawBoss(ctx, state)
-  drawEnemyDrones(ctx, state)
+  if (state.stagePhase === 'boss') {
+    drawBoss(ctx, state)
+    drawEnemyDrones(ctx, state)
+  } else {
+    drawStageEnemies(ctx, state)
+  }
   drawBullets(ctx, state)
   drawWingmanBeams(ctx, state)
   drawPlayer(ctx, state)
@@ -97,7 +104,9 @@ export function renderGame(ctx: CanvasRenderingContext2D, state: GameRuntime) {
     drawBanner(ctx, state)
   }
   if (state.scene === 'battle' || state.scene === 'question') {
-    drawBossDialogue(ctx, state)
+    if (state.stagePhase === 'boss') {
+      drawBossDialogue(ctx, state)
+    }
   }
   drawStageIntro(ctx, state)
   if (state.scene === 'question') {

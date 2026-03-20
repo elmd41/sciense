@@ -17,6 +17,7 @@ import {
   updateBossMovement,
 } from './bossPatterns'
 import {
+  damageEnemyDronesInRadius,
   fireReadyEnemyDrones,
   tryDamageEnemyDrone,
   updateEnemyDrones,
@@ -38,14 +39,20 @@ import {
   PLAYER_MAX_Y,
   PLAYER_MIN_X,
   PLAYER_MIN_Y,
-  STAGE_QUESTION_START_DELAY_MS,
 } from './config'
 import { triggerImpactEffect, updateFeedbackEffects } from './feedback'
 import { getWingmanBeamDamage } from './playerBuild'
 import {
+  getPlayerBeamAccent,
+  PLAYER_ACCENT,
+  PLAYER_ACCENT_BRIGHT,
+} from './playerPalette'
+import {
+  fireHunterMissiles,
   firePlayerBurst,
   getWingmanWorldSlots,
   releaseWingmanCharge,
+  updateHunterMissileTrajectory,
   WINGMAN_FIRE_COOLDOWN_MS,
 } from './playerCombat'
 import {
@@ -54,16 +61,24 @@ import {
   type EngineCommand,
   getActiveStage,
   getFallbackQuestionSeed,
-  getNextQuestionGateType,
-  getNextQuestionThresholdHp,
-  getQuestionGateCount,
   lerp,
   type BossHazard,
   type GameRuntime,
   pushHudMessage,
   round,
+  startBossPhase,
   startStage,
 } from './runtime'
+import {
+  damageStageEnemiesInRadius,
+  getStageEnemyLabel,
+  shouldStartBossPhase,
+  tryDamageStageEnemy,
+  updateStageEnemies,
+} from './stageEnemies'
+
+const HUNTER_MISSILE_SPLASH_RADIUS = 84
+const HUNTER_MISSILE_SPLASH_DAMAGE_RATIO = 0.5
 
 function beginCombatRedeploy(state: GameRuntime, durationMs = COMBAT_REDEPLOY_MS) {
   state.redeployMs = Math.max(state.redeployMs, durationMs)
@@ -119,6 +134,7 @@ function enterQuestionPause(state: GameRuntime, commands: EngineCommand[]) {
 function clearStage(state: GameRuntime, commands: EngineCommand[]) {
   state.scene = 'stage-clear'
   state.redeployMs = 0
+  state.enemies = []
   state.bullets = []
   state.wingmanBeams = []
   state.bossHazards = []
@@ -136,43 +152,6 @@ function clearStage(state: GameRuntime, commands: EngineCommand[]) {
   commands.push({ type: 'stage-cleared' })
 }
 
-function applyCarriedBossDamage(state: GameRuntime, damage: number) {
-  if (damage <= 0 || state.boss.hp <= 0) {
-    return
-  }
-
-  const questionTotal = getQuestionGateCount()
-  const hasPendingQuestions = state.questionGateIndex < questionTotal
-  const nextGateType = getNextQuestionGateType(state)
-  const thresholdHp = getNextQuestionThresholdHp(state)
-  const nextHp = state.boss.hp - damage
-
-  if (hasPendingQuestions && nextGateType === 'hp' && nextHp <= thresholdHp) {
-    const overflowDamage = Math.max(0, thresholdHp - nextHp)
-    state.boss.hp = Math.max(thresholdHp, 1)
-    state.questionTriggerPending = true
-    state.questionTriggerHpFloor = thresholdHp
-    state.questionOverflowDamage += overflowDamage
-    return
-  }
-
-  const desperationThreshold = state.boss.maxHp * getBossDesperationThreshold(state)
-  if (state.boss.phase === 'base' && state.boss.pendingPhaseBreak === null && nextHp <= desperationThreshold) {
-    const overflowDamage = Math.max(0, desperationThreshold - nextHp)
-    state.boss.hp = Math.max(desperationThreshold, 1)
-    state.boss.hitFlashMs = 140
-    queueBossDesperation(state, overflowDamage)
-    return
-  }
-
-  if (state.boss.pendingPhaseBreak === 'desperation') {
-    state.boss.phaseOverflowDamage += damage
-    return
-  }
-
-  state.boss.hp = clamp(nextHp, 0, state.boss.maxHp)
-}
-
 function applyBossDamage(
   state: GameRuntime,
   damage: number,
@@ -185,12 +164,8 @@ function applyBossDamage(
     labelText?: string
   },
 ) {
-  const accent = options?.accent ?? '#61f3ff'
+  const accent = options?.accent ?? PLAYER_ACCENT
   const strong = options?.strong ?? false
-  const questionTotal = getQuestionGateCount()
-  const hasPendingQuestions = state.questionGateIndex < questionTotal
-  const nextGateType = getNextQuestionGateType(state)
-  const thresholdHp = state.questionTriggerPending ? state.questionTriggerHpFloor : getNextQuestionThresholdHp(state)
   const nextHp = state.boss.hp - damage
   const desperationThreshold = state.boss.maxHp * getBossDesperationThreshold(state)
 
@@ -219,25 +194,8 @@ function applyBossDamage(
   }
 
   if (state.boss.pendingPhaseBreak === 'desperation') {
-    state.boss.phaseOverflowDamage += damage
     addPulse(state, x, y, accent, 26 + damage * 0.8)
     triggerImpactEffect(state, accent, strong ? 170 : 120, strong ? 150 : 120, strong ? 7 : 5)
-    return
-  }
-
-  if (hasPendingQuestions && nextGateType === 'hp' && (state.questionTriggerPending || nextHp <= thresholdHp)) {
-    const gateFloor = state.questionTriggerPending ? state.questionTriggerHpFloor : thresholdHp
-    const overflowDamage = Math.max(0, gateFloor - nextHp)
-    state.boss.hp = Math.max(gateFloor, 1)
-    state.boss.hitFlashMs = 140
-    state.questionTriggerPending = true
-    state.questionTriggerHpFloor = gateFloor
-    state.questionOverflowDamage += overflowDamage
-    addPulse(state, x, y, accent, 26 + damage * 0.8)
-    triggerImpactEffect(state, accent, strong ? 170 : 120, strong ? 150 : 120, strong ? 7 : 5)
-    if (canOpenStageQuestionNow(state)) {
-      enterQuestionPause(state, commands)
-    }
     return
   }
 
@@ -256,8 +214,76 @@ function applyBossDamage(
   addPulse(state, x, y, accent, 26 + damage * 0.8)
   triggerImpactEffect(state, accent, strong ? 150 : 110, strong ? 130 : 110, strong ? 6 : 4)
 
-  if (!hasPendingQuestions && state.boss.hp <= 0) {
+  if (state.stagePhase === 'boss' && state.boss.hp <= 0) {
     clearStage(state, commands)
+  }
+}
+
+function explodeHunterMissile(
+  state: GameRuntime,
+  x: number,
+  y: number,
+  damage: number,
+  commands: EngineCommand[],
+  directTarget?: {
+    kind: 'stage-enemy' | 'drone' | 'boss'
+    id?: string
+  },
+) {
+  const accent = PLAYER_ACCENT_BRIGHT
+  const splashDamage = Math.max(1, Math.round(damage * HUNTER_MISSILE_SPLASH_DAMAGE_RATIO))
+
+  spawnBossImpact(state.feedback, {
+    x,
+    y,
+    accent,
+    radius: 40,
+    strong: true,
+    ttlMs: 320,
+  })
+  spawnPlayerBurst(state.feedback, {
+    x,
+    y,
+    accent,
+    radius: 92,
+    ttlMs: 360,
+  })
+  addPulse(state, x, y, accent, 68)
+  triggerImpactEffect(state, accent, 180, 170, 8)
+
+  if (state.stagePhase === 'mob') {
+    damageStageEnemiesInRadius(
+      state,
+      x,
+      y,
+      HUNTER_MISSILE_SPLASH_RADIUS,
+      splashDamage,
+      directTarget?.kind === 'stage-enemy' ? directTarget.id : undefined,
+    )
+    return
+  }
+
+  damageEnemyDronesInRadius(
+    state,
+    x,
+    y,
+    HUNTER_MISSILE_SPLASH_RADIUS,
+    splashDamage,
+    directTarget?.kind === 'drone' ? directTarget.id : undefined,
+  )
+
+  if (directTarget?.kind === 'boss') {
+    return
+  }
+
+  const dx = x - state.boss.x
+  const dy = y - state.boss.y
+  const splashReach = state.boss.r + HUNTER_MISSILE_SPLASH_RADIUS * 0.58
+  if (dx * dx + dy * dy <= splashReach * splashReach) {
+    applyBossDamage(state, splashDamage, x, y, commands, {
+      accent,
+      strong: false,
+    })
   }
 }
 
@@ -271,6 +297,7 @@ function failMission(state: GameRuntime, reasonText: string) {
   state.bullets = []
   state.wingmanBeams = []
   state.bossHazards = []
+  state.enemies = []
   state.enemyDrones = []
   state.lightningTargets = []
   clearCombatFeedback(state.feedback)
@@ -415,6 +442,52 @@ function updateBossHazards(state: GameRuntime, dtMs: number) {
   state.bossHazards = nextHazards
 }
 
+function getPrimaryCombatTarget(state: GameRuntime) {
+  if (state.stagePhase === 'boss' && state.enemyDrones.length > 0) {
+    const nearestDrone = state.enemyDrones
+      .slice()
+      .sort((left, right) => {
+        const leftDistance = Math.abs(left.x - state.player.x) + Math.abs(left.y - state.player.y)
+        const rightDistance = Math.abs(right.x - state.player.x) + Math.abs(right.y - state.player.y)
+        return leftDistance - rightDistance
+      })[0]
+
+    if (nearestDrone) {
+      return {
+        x: nearestDrone.x,
+        y: nearestDrone.y,
+      }
+    }
+  }
+
+  if (state.stagePhase === 'boss') {
+    return {
+      x: state.boss.x,
+      y: state.boss.y + 18,
+    }
+  }
+
+  const targetEnemy =
+    state.enemies[0]
+    ?? state.enemies.slice().sort((left, right) => {
+      const leftDistance = Math.abs(left.x - state.player.x) + Math.abs(left.y - state.player.y)
+      const rightDistance = Math.abs(right.x - state.player.x) + Math.abs(right.y - state.player.y)
+      return leftDistance - rightDistance
+    })[0]
+
+  if (!targetEnemy) {
+    return {
+      x: state.player.x,
+      y: PLAYER_MIN_Y + 96,
+    }
+  }
+
+  return {
+    x: targetEnemy.x,
+    y: targetEnemy.y,
+  }
+}
+
 function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
   const commands: EngineCommand[] = []
   const dt = dtMs / 1000
@@ -426,40 +499,49 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
   state.player.x = clamp(state.player.x, PLAYER_MIN_X, PLAYER_MAX_X)
   state.player.y = clamp(state.player.y, PLAYER_MIN_Y, PLAYER_MAX_Y)
 
-  maybeStartOpeningTaunt(state)
-
-  const playerActionLocked = state.stageIntroMs > 0 || state.redeployMs > 0
-  const bossActionLocked = playerActionLocked || isBossActionLocked(state)
-  const droneActionUnlocked = !playerActionLocked && state.boss.phasePauseMs <= 0
-  if (
-    !state.questionTriggerPending &&
-    getNextQuestionGateType(state) === 'time' &&
-    state.stageElapsedMs >= STAGE_QUESTION_START_DELAY_MS
-  ) {
-    state.questionTriggerPending = true
-    state.questionTriggerHpFloor = 0
+  if (state.stagePhase === 'boss') {
+    maybeStartOpeningTaunt(state)
   }
+
+  const playerActionLocked =
+    state.stageIntroMs > 0 ||
+    state.redeployMs > 0 ||
+    (state.stagePhase === 'boss' &&
+      (state.boss.phasePauseMs > 0 ||
+        state.boss.pendingPhaseBreak !== null))
+  const bossActionLocked = state.stagePhase !== 'boss' || playerActionLocked || isBossActionLocked(state)
+  const droneActionUnlocked = state.stagePhase === 'boss' && !playerActionLocked && state.boss.phasePauseMs <= 0
 
   state.player.fireCooldownMs -= dtMs
   state.player.wingmanFireCooldownMs -= dtMs
+  state.player.missileCooldownMs -= dtMs
   if (!playerActionLocked && state.player.fireCooldownMs <= 0) {
     firePlayerBurst(state)
+  }
+  if (!playerActionLocked && state.player.build.missileLevel > 0 && state.player.missileCooldownMs <= 0) {
+    const missileTarget = getPrimaryCombatTarget(state)
+    if (missileTarget.x === state.player.x && missileTarget.y === PLAYER_MIN_Y + 96) {
+      state.player.missileCooldownMs = 220
+    } else {
+      fireHunterMissiles(state, missileTarget)
+    }
   }
   if (!playerActionLocked && state.player.wingmanFireCooldownMs <= 0 && state.feedback.wingmanCharges.length === 0) {
     const wingmanSlots = getWingmanWorldSlots(state)
     if (wingmanSlots.length === 0) {
       state.player.wingmanFireCooldownMs = WINGMAN_FIRE_COOLDOWN_MS
     } else {
+      const target = getPrimaryCombatTarget(state)
       startWingmanCharges(
         state.feedback,
         wingmanSlots.map((slot) => ({
           sourceId: slot.id,
           x: slot.x,
           y: slot.y,
-          targetX: state.boss.x,
-          targetY: state.boss.y + 18,
+          targetX: target.x,
+          targetY: target.y,
           damage: getWingmanBeamDamage(state.player.build),
-          accent: slot.temporary ? '#ffc16b' : '#61f3ff',
+          accent: getPlayerBeamAccent(slot.temporary),
           temporary: slot.temporary,
         })),
       )
@@ -467,11 +549,8 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
     }
   }
 
-  updateBossMovement(
-    state,
-    state.stageIntroMs > 0 ? dt * 0.45 : state.redeployMs > 0 ? dt * 0.62 : state.boss.phasePauseMs > 0 ? dt * 0.2 : dt,
-  )
   const wingmanSlots = getWingmanWorldSlots(state)
+  const target = getPrimaryCombatTarget(state)
   syncWingmanChargeAnchors(
     state.feedback,
     wingmanSlots.map((slot) => ({
@@ -479,74 +558,164 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
       x: slot.x,
       y: slot.y,
     })),
-    state.boss.x,
-    state.boss.y + 18,
+    target.x,
+    target.y,
   )
-  updateWingmanChargeTargets(state.feedback, state.boss.x, state.boss.y + 18)
-  updateEnemyDrones(state, dtMs)
-  if (droneActionUnlocked) {
-    fireReadyEnemyDrones(state)
-  }
+  updateWingmanChargeTargets(state.feedback, target.x, target.y)
 
-  if (!bossActionLocked && state.boss.telegraphMs > 0) {
-    state.boss.telegraphMs = Math.max(0, state.boss.telegraphMs - dtMs)
-    if (state.boss.telegraphMs === 0) {
-      spawnBossPattern(state)
-      triggerImpactEffect(
-        state,
-        getActiveStage(state).accent,
-        170,
-        state.stageIndex === 2 ? 220 : 180,
-        state.stageIndex === 2 ? 10 : 8,
-      )
-      state.boss.telegraphKind = null
-      state.boss.telegraphTotalMs = 0
-      state.boss.fireCooldownMs = getBossFireCooldown(state)
+  if (state.stagePhase === 'boss') {
+    updateBossMovement(
+      state,
+      state.stageIntroMs > 0 ? dt * 0.45 : state.redeployMs > 0 ? dt * 0.62 : state.boss.phasePauseMs > 0 ? dt * 0.2 : dt,
+    )
+    updateEnemyDrones(state, dtMs)
+    if (droneActionUnlocked) {
+      fireReadyEnemyDrones(state)
     }
-  } else if (!bossActionLocked) {
-    state.boss.fireCooldownMs -= dtMs
-    if (state.boss.fireCooldownMs <= 0) {
-      beginBossAttack(state)
+
+    if (!bossActionLocked && state.boss.telegraphMs > 0) {
+      state.boss.telegraphMs = Math.max(0, state.boss.telegraphMs - dtMs)
+      if (state.boss.telegraphMs === 0) {
+        spawnBossPattern(state)
+        triggerImpactEffect(
+          state,
+          getActiveStage(state).accent,
+          170,
+          state.stageIndex === 2 ? 220 : 180,
+          state.stageIndex === 2 ? 10 : 8,
+        )
+        state.boss.telegraphKind = null
+        state.boss.telegraphTotalMs = 0
+        state.boss.fireCooldownMs = getBossFireCooldown(state)
+      }
+    } else if (!bossActionLocked) {
+      state.boss.fireCooldownMs -= dtMs
+      if (state.boss.fireCooldownMs <= 0) {
+        beginBossAttack(state)
+      }
     }
+  } else {
+    updateStageEnemies(state, dtMs)
   }
 
   state.bullets = state.bullets.filter((bullet) => {
+    if (bullet.owner === 'player' && bullet.source === 'missile') {
+      const missileTarget = getPrimaryCombatTarget(state)
+      updateHunterMissileTrajectory(bullet, missileTarget.x, missileTarget.y, dtMs)
+    }
     bullet.x += bullet.vx * dt
     bullet.y += bullet.vy * dt
     bullet.ttlMs -= dtMs
 
     if (bullet.owner === 'player') {
+      const isHunterMissile = bullet.source === 'missile'
+
+      if (state.stagePhase === 'mob') {
+        const enemyHit = tryDamageStageEnemy(state, bullet.x, bullet.y, bullet.r, bullet.damage)
+        if (enemyHit) {
+          if (isHunterMissile) {
+            explodeHunterMissile(state, enemyHit.x, enemyHit.y, bullet.damage, commands, {
+              kind: 'stage-enemy',
+              id: enemyHit.id,
+            })
+            if (enemyHit.destroyed) {
+              pushFloatingLabel(state.feedback, {
+                x: enemyHit.x,
+                y: enemyHit.y - 12,
+                text: '爆裂击落',
+                accent: bullet.accent ?? PLAYER_ACCENT_BRIGHT,
+                ttlMs: 920,
+                rise: 44,
+                emphasis: 'strong',
+              })
+            }
+          } else {
+            spawnBossImpact(state.feedback, {
+              x: enemyHit.x,
+              y: enemyHit.y,
+              accent: state.stageIndex === 1 ? '#ffc16b' : state.stageIndex === 2 ? '#9bfec9' : '#61f3ff',
+              radius: enemyHit.destroyed ? 34 : 22,
+              strong: enemyHit.destroyed,
+              ttlMs: enemyHit.destroyed ? 360 : 260,
+            })
+            if (enemyHit.destroyed) {
+              pushFloatingLabel(state.feedback, {
+                x: enemyHit.x,
+                y: enemyHit.y - 12,
+                text: '前哨清除',
+                accent: state.stageIndex === 1 ? '#ffc16b' : state.stageIndex === 2 ? '#9bfec9' : '#61f3ff',
+                ttlMs: 900,
+                rise: 42,
+                emphasis: 'strong',
+              })
+            }
+          }
+          return false
+        }
+      }
+
       const droneHit = tryDamageEnemyDrone(state, bullet.x, bullet.y, bullet.r, bullet.damage)
       if (droneHit) {
-        spawnBossImpact(state.feedback, {
-          x: droneHit.x,
-          y: droneHit.y,
-          accent: '#9bfec9',
-          radius: droneHit.destroyed ? 34 : 22,
-          strong: droneHit.destroyed,
-          ttlMs: droneHit.destroyed ? 360 : 260,
-        })
-        if (droneHit.destroyed) {
-          pushFloatingLabel(state.feedback, {
-            x: droneHit.x,
-            y: droneHit.y - 12,
-            text: '小机击落',
-            accent: '#9bfec9',
-            ttlMs: 900,
-            rise: 42,
-            emphasis: 'strong',
+        if (isHunterMissile) {
+          explodeHunterMissile(state, droneHit.x, droneHit.y, bullet.damage, commands, {
+            kind: 'drone',
+            id: droneHit.id,
           })
+          if (droneHit.destroyed) {
+            pushFloatingLabel(state.feedback, {
+              x: droneHit.x,
+              y: droneHit.y - 12,
+              text: '爆裂击落',
+              accent: bullet.accent ?? PLAYER_ACCENT_BRIGHT,
+              ttlMs: 920,
+              rise: 44,
+              emphasis: 'strong',
+            })
+          }
+        } else {
+          spawnBossImpact(state.feedback, {
+            x: droneHit.x,
+            y: droneHit.y,
+            accent: '#9bfec9',
+            radius: droneHit.destroyed ? 34 : 22,
+            strong: droneHit.destroyed,
+            ttlMs: droneHit.destroyed ? 360 : 260,
+          })
+          if (droneHit.destroyed) {
+            pushFloatingLabel(state.feedback, {
+              x: droneHit.x,
+              y: droneHit.y - 12,
+              text: '小机击落',
+              accent: '#9bfec9',
+              ttlMs: 900,
+              rise: 42,
+              emphasis: 'strong',
+            })
+          }
         }
         return false
       }
 
-      const dx = bullet.x - state.boss.x
-      const dy = bullet.y - state.boss.y
-      const hitRadius = state.boss.r + bullet.r
+      if (state.stagePhase === 'boss') {
+        const dx = bullet.x - state.boss.x
+        const dy = bullet.y - state.boss.y
+        const hitRadius = state.boss.r + bullet.r
 
-      if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-        applyBossDamage(state, bullet.damage, bullet.x, bullet.y, commands)
-        return false
+        if (dx * dx + dy * dy <= hitRadius * hitRadius) {
+          if (isHunterMissile) {
+            applyBossDamage(state, bullet.damage, bullet.x, bullet.y, commands, {
+              accent: bullet.accent ?? PLAYER_ACCENT_BRIGHT,
+              strong: true,
+              labelText: `导弹爆裂 ${bullet.damage}`,
+            })
+            explodeHunterMissile(state, bullet.x, bullet.y, bullet.damage, commands, {
+              kind: 'boss',
+            })
+          } else {
+            applyBossDamage(state, bullet.damage, bullet.x, bullet.y, commands)
+          }
+          return false
+        }
       }
     }
 
@@ -574,6 +743,12 @@ function updateBattle(state: GameRuntime, dtMs: number): EngineCommand[] {
 
   if (state.questionTriggerPending && canOpenStageQuestionNow(state)) {
     enterQuestionPause(state, commands)
+  }
+
+  if (shouldStartBossPhase(state) && canOpenStageQuestionNow(state)) {
+    state.stageBanner = `${getStageEnemyLabel(state)} 已清空`
+    state.bannerTimerMs = 1400
+    startBossPhase(state)
   }
 
   return commands
@@ -605,6 +780,7 @@ export function updateGame(state: GameRuntime, dtMs: number): EngineCommand[] {
   state.player.hitFlashMs = Math.max(0, state.player.hitFlashMs - dtMs)
   state.player.invulnerableMs = Math.max(0, state.player.invulnerableMs - dtMs)
   state.player.wingmanFireCooldownMs = Math.max(0, state.player.wingmanFireCooldownMs - dtMs)
+  state.player.missileCooldownMs = Math.max(0, state.player.missileCooldownMs)
   state.stageIntroMs = Math.max(0, state.stageIntroMs - dtMs)
   state.redeployMs = Math.max(0, state.redeployMs - dtMs)
   state.boss.hitFlashMs = Math.max(0, state.boss.hitFlashMs - dtMs)
@@ -620,7 +796,7 @@ export function updateGame(state: GameRuntime, dtMs: number): EngineCommand[] {
   const releasedBossOverflow = collectBossPhaseOverflowDamage(state, dtMs)
   if (state.scene === 'battle' && releasedBossOverflow > 0) {
     applyBossPhaseOverflow(state, releasedBossOverflow)
-    if (state.questionGateIndex >= getQuestionGateCount() && state.boss.hp <= 0) {
+    if (state.stagePhase === 'boss' && state.boss.hp <= 0) {
       clearStage(state, commands)
     }
   }
@@ -644,11 +820,26 @@ export function updateGame(state: GameRuntime, dtMs: number): EngineCommand[] {
         radius: beam.temporary ? 96 : 84,
         ttlMs: 340,
       })
-      applyBossDamage(state, beam.damage, beam.x2, beam.y2, commands, {
-        accent: beam.accent,
-        strong: true,
-        labelText: `伴飞激光 ${beam.damage}`,
-      })
+      if (state.stagePhase === 'mob') {
+        const enemyHit = tryDamageStageEnemy(state, beam.x2, beam.y2, 28, beam.damage)
+        if (enemyHit?.destroyed) {
+          pushFloatingLabel(state.feedback, {
+            x: enemyHit.x,
+            y: enemyHit.y - 12,
+            text: `伴飞击落`,
+            accent: beam.accent,
+            ttlMs: 920,
+            rise: 42,
+            emphasis: 'strong',
+          })
+        }
+      } else {
+        applyBossDamage(state, beam.damage, beam.x2, beam.y2, commands, {
+          accent: beam.accent,
+          strong: true,
+          labelText: `伴飞激光 ${beam.damage}`,
+        })
+      }
       triggerImpactEffect(state, beam.accent, 190, 160, 7)
     })
   }
@@ -668,10 +859,7 @@ export function applyQuestionResolution(
 
   state.session.answeredCount += 1
   state.questionGateIndex += 1
-  const carriedBossDamage = state.questionOverflowDamage
-  state.questionOverflowDamage = 0
   state.questionTriggerPending = false
-  state.questionTriggerHpFloor = getNextQuestionThresholdHp(state)
 
   if (!resolution.isCorrect || !grantReward) {
     state.session.combo = 0
@@ -684,16 +872,12 @@ export function applyQuestionResolution(
     state.stageBanner = '强化失效'
     state.bannerTimerMs = 1400
     pushHudMessage(state, '强化失效', 'alert', 2200)
-    beginCombatRedeploy(state)
     state.scene = 'battle'
-
-    if (carriedBossDamage > 0) {
-      applyCarriedBossDamage(state, carriedBossDamage)
+    if (shouldStartBossPhase(state)) {
+      startBossPhase(state)
+      return
     }
-
-    if (state.questionGateIndex >= getQuestionGateCount() && state.boss.hp <= 0) {
-      clearStage(state, [])
-    }
+    beginCombatRedeploy(state)
     return
   }
 
@@ -703,18 +887,14 @@ export function applyQuestionResolution(
   state.session.difficulty = state.session.combo >= 2 ? 'boost' : 'adaptive'
   state.score += 80 + state.session.combo * 16
   state.session.score = state.score
-  addPulse(state, state.player.x, state.player.y, '#61f3ff', 48)
-  triggerImpactEffect(state, '#61f3ff', 180, 110, 4)
-  beginCombatRedeploy(state)
+  addPulse(state, state.player.x, state.player.y, PLAYER_ACCENT, 48)
+  triggerImpactEffect(state, PLAYER_ACCENT, 180, 110, 4)
   state.scene = 'battle'
-
-  if (carriedBossDamage > 0) {
-    applyCarriedBossDamage(state, carriedBossDamage)
+  if (shouldStartBossPhase(state)) {
+    startBossPhase(state)
+    return
   }
-
-  if (state.questionGateIndex >= getQuestionGateCount() && state.boss.hp <= 0) {
-    clearStage(state, [])
-  }
+  beginCombatRedeploy(state)
 }
 
 export function continueAfterStageClear(state: GameRuntime) {

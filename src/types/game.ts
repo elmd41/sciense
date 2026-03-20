@@ -14,6 +14,7 @@ export type BadgeStyle = 'nova' | 'aurora' | 'ember'
 export type RewardKind = 'weapon' | 'shield' | 'overdrive'
 export type QuestionFlowReason = 'stage'
 export type QuestionSource = 'live' | 'fallback' | 'configured'
+export type QuestionAudioTextRole = 'correct_insight' | 'wrong_explanation'
 
 export interface SessionState {
   currentStage: number
@@ -74,6 +75,7 @@ export interface AiQuestionChoice {
 
 export interface MissionQuestion {
   id: string
+  questionBankId?: number | null
   topic: string
   prompt: string
   choices: AiQuestionChoice[]
@@ -98,6 +100,8 @@ export interface QuestionRequestContext {
 }
 
 export interface QuestionResolution {
+  questionId: string
+  questionBankId?: number | null
   isCorrect: boolean
   selectedId: string
   selectedLabel: string
@@ -105,6 +109,7 @@ export interface QuestionResolution {
   correctLabel: string
   responseTimeMs: number
   explanation: string
+  explanationTextRole: QuestionAudioTextRole
   rewardType: RewardKind
   rewardValue: number
 }
@@ -146,7 +151,19 @@ export interface TtsGenerationRecord {
   createdAt: string
   cached?: boolean
   providerMode?: 'remote' | 'browser'
+  playbackSource?: 'question-asset' | 'cache' | 'live' | 'browser'
   profile?: Partial<ManagedTtsProfile> | null
+}
+
+export interface SpeechPlaybackRecord {
+  assetUrl: string
+  assetPath?: string
+  cached?: boolean
+  providerMode?: 'remote' | 'browser'
+  playbackSource?: 'question-asset'
+  profile?: Partial<ManagedTtsProfile> | null
+  questionAudioAssetId?: number
+  textRole?: QuestionAudioTextRole
 }
 
 export interface QuestionBankItem {
@@ -169,9 +186,13 @@ export interface AdminBootstrap {
   questions: QuestionBankItem[]
   ttsProfiles: ManagedTtsProfile[]
   ttsGenerations: TtsGenerationRecord[]
+  questionAudioAssets: QuestionAudioAsset[]
+  audioGenerationSummary: AudioGenerationSummary
   activeQuestionCount: number
   activeTtsProfile: ManagedTtsProfile | null
   voicePresets: VoicePreset[]
+  lastAdminWriteAt: string | null
+  recentAdminWrites: AdminWriteLog[]
 }
 
 export interface AiQuestionGenerationRequest {
@@ -191,9 +212,55 @@ export interface GameTtsConfig {
   profile: Pick<ManagedTtsProfile, 'id' | 'name' | 'voice' | 'model'> | null
 }
 
+export interface QuestionAudioAsset {
+  id: number
+  questionId: number
+  profileId: number
+  textRole: QuestionAudioTextRole
+  textHash: string
+  cacheKey: string | null
+  status: 'pending' | 'ready' | 'error' | 'stale'
+  assetPath: string | null
+  assetUrl: string | null
+  errorMessage: string | null
+  createdAt: string
+  updatedAt: string
+  questionTopic: string
+  questionPrompt: string
+  questionIsActive: boolean
+  questionUpdatedAt: string
+  previewText: string
+  profileName: string
+  profileVoice: string
+  profileModel: string
+}
+
+export interface AudioGenerationSummary {
+  activeProfileId: number | null
+  activeQuestionCount: number
+  totalExpected: number
+  tracked: number
+  missing: number
+  ready: number
+  pending: number
+  error: number
+  stale: number
+}
+
+export interface AdminWriteLog {
+  id: number
+  actionType: string
+  targetType: string
+  targetId: number | null
+  status: string
+  detail: Record<string, unknown> | null
+  createdAt: string
+}
+
 export interface GameBootstrap {
   questionSeeds: Array<{
     id: string
+    questionBankId?: number | null
     topic: string
     prompt: string
     correctId: string

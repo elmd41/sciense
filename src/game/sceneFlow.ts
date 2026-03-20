@@ -6,7 +6,9 @@ import { getFinaleProfile } from '../lib/ai'
 import { speakManagedText } from '../lib/tts'
 import type {
   MissionQuestion,
+  QuestionAudioTextRole,
   QuestionFlowReason,
+  QuestionResolution,
 } from '../types/game'
 import { createLoadingModalState, type ModalState } from './questionModalState'
 import { renderGame } from './render'
@@ -25,6 +27,7 @@ type QuestionBatchMode = 'boot' | 'background'
 function buildConfiguredQuestion(seed: KnowledgeWave): MissionQuestion {
   return {
     id: seed.id,
+    questionBankId: seed.questionBankId ?? null,
     topic: seed.topic,
     prompt: seed.prompt,
     choices: seed.choices,
@@ -53,8 +56,16 @@ export function renderCurrentFrame(
   renderGame(ctx, runtime)
 }
 
-export function speakText(text: string, contextTag = 'gameplay') {
-  speakManagedText(text, contextTag)
+export function speakQuestionExplanation(
+  text: string,
+  questionBankId: number | null | undefined,
+  textRole: QuestionAudioTextRole,
+  contextTag = 'gameplay',
+) {
+  speakManagedText(text, contextTag, {
+    questionBankId,
+    textRole,
+  })
 }
 
 function takeQuestionFromBank(runtime: GameRuntime) {
@@ -114,7 +125,6 @@ export async function launchFinaleFlow(
   latestRuntime.finaleProfile = profile
   latestRuntime.session.earnedTitle = profile.title
   renderCurrentFrame(canvasRef.current, latestRuntime)
-  speakText(profile.summary, 'finale')
 }
 
 export async function openQuestionFlow(
@@ -359,7 +369,7 @@ export function buildQuestionResolution(
   selectedLabel: string,
   selectedIndex: number,
   openedAtMs: number,
-) {
+): QuestionResolution | null {
   const correctIndex = question.choices.findIndex((choice) => choice.id === question.correctId)
   const correctChoice = correctIndex >= 0 ? question.choices[correctIndex] : null
   if (!correctChoice || selectedIndex < 0 || selectedIndex >= question.choices.length) {
@@ -371,12 +381,15 @@ export function buildQuestionResolution(
 
   return {
     isCorrect,
+    questionId: question.id,
+    questionBankId: question.questionBankId ?? null,
     selectedId,
     selectedLabel,
     correctId: question.correctId,
     correctLabel: correctChoice.label,
     responseTimeMs: round(performance.now() - openedAtMs),
     explanation,
+    explanationTextRole: isCorrect ? 'correct_insight' : 'wrong_explanation',
     rewardType: question.rewardType,
     rewardValue: question.rewardValue,
   }

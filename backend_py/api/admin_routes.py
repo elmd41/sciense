@@ -4,25 +4,56 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import FileResponse
 
 from ..config import TTS_CACHE_DIR
 from ..security import require_admin_key
+from ..services.admin_audit_service import record_admin_write
 from ..services.admin_service import (
     activate_tts_profile,
     build_admin_bootstrap,
     delete_question,
+    get_active_tts_profile,
     generate_questions,
     import_default_questions,
     list_tts_generations,
     upsert_question,
     upsert_tts_profile,
 )
+from ..services.question_audio_service import (
+    generate_question_audio_assets_for_active_profile,
+    generate_question_audio_assets_for_question,
+    prepare_question_audio_assets_for_profile,
+)
 from ..services.tts_service import synthesize_text
 
 router = APIRouter(prefix='/admin', dependencies=[Depends(require_admin_key)])
 public_router = APIRouter(prefix='/admin')
+
+
+def _queue_question_audio_refresh(
+    background_tasks: BackgroundTasks,
+    *,
+    profile_id: int | None = None,
+    question_ids: list[int] | None = None,
+    force: bool = False,
+) -> dict[str, Any] | None:
+    target_profile_id = profile_id or (get_active_tts_profile() or {}).get('id')
+    if not target_profile_id:
+        return None
+
+    prepared = prepare_question_audio_assets_for_profile(
+        target_profile_id,
+        question_ids=question_ids,
+        force=force,
+    )
+    background_tasks.add_task(
+        generate_question_audio_assets_for_active_profile,
+        question_ids,
+        force=force,
+    )
+    return prepared
 
 
 @router.get('/bootstrap')
@@ -31,39 +62,164 @@ async def get_admin_bootstrap() -> dict[str, Any]:
 
 
 @router.post('/questions/import-defaults')
-async def import_question_defaults() -> dict[str, Any]:
-    return import_default_questions()
+async def import_question_defaults(background_tasks: BackgroundTasks) -> dict[str, Any]:
+    result = import_default_questions()
+    queue_result = None
+    if result.get('questionIds'):
+        queue_result = _queue_question_audio_refresh(
+            background_tasks,
+            question_ids=list(result['questionIds']),
+            force=True,
+        )
+    record_admin_write(
+        'import_default_questions',
+        'question_bank',
+        status='success',
+        detail={
+            'inserted': result['inserted'],
+            'questionIds': result['questionIds'],
+            'audioPrepared': queue_result['prepared'] if queue_result else 0,
+        },
+    )
+    return result
 
 
 @router.post('/questions/generate')
-async def generate_ai_questions(payload: dict[str, Any]) -> dict[str, Any]:
+async def generate_ai_questions(payload: dict[str, Any], background_tasks: BackgroundTasks) -> dict[str, Any]:
     try:
-        return await generate_questions(payload)
+        result = await generate_questions(payload)
+        inserted_ids = [question['id'] for question in result.get('questions', [])]
+        queue_result = None
+        if inserted_ids:
+            queue_result = _queue_question_audio_refresh(
+                background_tasks,
+                question_ids=inserted_ids,
+                force=True,
+            )
+        record_admin_write(
+            'generate_questions',
+            'question_bank',
+            status='success',
+            detail={
+                'inserted': result['inserted'],
+                'skippedDuplicates': result['skippedDuplicates'],
+                'questionIds': inserted_ids,
+                'audioPrepared': queue_result['prepared'] if queue_result else 0,
+            },
+        )
+        return result
     except ValueError as error:
+        record_admin_write(
+            'generate_questions',
+            'question_bank',
+            status='error',
+            detail={'message': str(error)},
+        )
         raise HTTPException(status_code=400, detail=str(error)) from error
     except RuntimeError as error:
+        record_admin_write(
+            'generate_questions',
+            'question_bank',
+            status='error',
+            detail={'message': str(error)},
+        )
         raise HTTPException(status_code=503, detail=str(error)) from error
 
 
 @router.post('/questions')
-async def create_question(payload: dict[str, Any]) -> dict[str, Any]:
+async def create_question(payload: dict[str, Any], background_tasks: BackgroundTasks) -> dict[str, Any]:
     try:
-        return upsert_question(payload)
+        question = upsert_question(payload)
+        queue_result = None
+        if question.get('isActive'):
+            queue_result = _queue_question_audio_refresh(
+                background_tasks,
+                question_ids=[question['id']],
+                force=True,
+            )
+        record_admin_write(
+            'create_question',
+            'question',
+            target_id=question['id'],
+            status='success',
+            detail={
+                'topic': question['topic'],
+                'isActive': question['isActive'],
+                'audioPrepared': queue_result['prepared'] if queue_result else 0,
+            },
+        )
+        return question
     except ValueError as error:
+        record_admin_write(
+            'create_question',
+            'question',
+            status='error',
+            detail={'message': str(error)},
+        )
         raise HTTPException(status_code=400, detail=str(error)) from error
     except sqlite3.IntegrityError as error:
+        record_admin_write(
+            'create_question',
+            'question',
+            status='error',
+            detail={'message': '题目标识重复，请换一个 code。'},
+        )
         raise HTTPException(status_code=400, detail='题目标识重复，请换一个 code。') from error
 
 
 @router.put('/questions/{question_id}')
-async def update_question(question_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+async def update_question(
+    question_id: int,
+    payload: dict[str, Any],
+    background_tasks: BackgroundTasks,
+) -> dict[str, Any]:
     try:
-        return upsert_question(payload, question_id)
+        question = upsert_question(payload, question_id)
+        queue_result = None
+        if question.get('isActive'):
+            queue_result = _queue_question_audio_refresh(
+                background_tasks,
+                question_ids=[question['id']],
+                force=True,
+            )
+        record_admin_write(
+            'update_question',
+            'question',
+            target_id=question['id'],
+            status='success',
+            detail={
+                'topic': question['topic'],
+                'isActive': question['isActive'],
+                'audioPrepared': queue_result['prepared'] if queue_result else 0,
+            },
+        )
+        return question
     except LookupError as error:
+        record_admin_write(
+            'update_question',
+            'question',
+            target_id=question_id,
+            status='error',
+            detail={'message': str(error)},
+        )
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
+        record_admin_write(
+            'update_question',
+            'question',
+            target_id=question_id,
+            status='error',
+            detail={'message': str(error)},
+        )
         raise HTTPException(status_code=400, detail=str(error)) from error
     except sqlite3.IntegrityError as error:
+        record_admin_write(
+            'update_question',
+            'question',
+            target_id=question_id,
+            status='error',
+            detail={'message': '题目标识重复，请换一个 code。'},
+        )
         raise HTTPException(status_code=400, detail='题目标识重复，请换一个 code。') from error
 
 
@@ -72,37 +228,147 @@ async def remove_question(question_id: int) -> dict[str, Any]:
     try:
         delete_question(question_id)
     except LookupError as error:
+        record_admin_write(
+            'delete_question',
+            'question',
+            target_id=question_id,
+            status='error',
+            detail={'message': str(error)},
+        )
         raise HTTPException(status_code=404, detail=str(error)) from error
+    record_admin_write(
+        'delete_question',
+        'question',
+        target_id=question_id,
+        status='success',
+    )
     return {'ok': True}
 
 
 @router.post('/tts/profiles')
-async def create_tts_profile(payload: dict[str, Any]) -> dict[str, Any]:
+async def create_tts_profile(payload: dict[str, Any], background_tasks: BackgroundTasks) -> dict[str, Any]:
     try:
-        return upsert_tts_profile(payload)
+        profile = upsert_tts_profile(payload)
+        queue_result = None
+        if profile.get('isActive'):
+            queue_result = _queue_question_audio_refresh(
+                background_tasks,
+                profile_id=profile['id'],
+                force=True,
+            )
+        record_admin_write(
+            'create_tts_profile',
+            'tts_profile',
+            target_id=profile['id'],
+            status='success',
+            detail={
+                'voice': profile['voice'],
+                'isActive': profile['isActive'],
+                'audioPrepared': queue_result['prepared'] if queue_result else 0,
+            },
+        )
+        return profile
     except ValueError as error:
+        record_admin_write(
+            'create_tts_profile',
+            'tts_profile',
+            status='error',
+            detail={'message': str(error)},
+        )
         raise HTTPException(status_code=400, detail=str(error)) from error
     except sqlite3.IntegrityError as error:
+        record_admin_write(
+            'create_tts_profile',
+            'tts_profile',
+            status='error',
+            detail={'message': '音色名称重复，请换一个名字。'},
+        )
         raise HTTPException(status_code=400, detail='音色名称重复，请换一个名字。') from error
 
 
 @router.put('/tts/profiles/{profile_id}')
-async def update_tts_profile(profile_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+async def update_tts_profile(
+    profile_id: int,
+    payload: dict[str, Any],
+    background_tasks: BackgroundTasks,
+) -> dict[str, Any]:
     try:
-        return upsert_tts_profile(payload, profile_id)
+        profile = upsert_tts_profile(payload, profile_id)
+        queue_result = None
+        if profile.get('isActive'):
+            queue_result = _queue_question_audio_refresh(
+                background_tasks,
+                profile_id=profile['id'],
+                force=True,
+            )
+        record_admin_write(
+            'update_tts_profile',
+            'tts_profile',
+            target_id=profile['id'],
+            status='success',
+            detail={
+                'voice': profile['voice'],
+                'isActive': profile['isActive'],
+                'audioPrepared': queue_result['prepared'] if queue_result else 0,
+            },
+        )
+        return profile
     except LookupError as error:
+        record_admin_write(
+            'update_tts_profile',
+            'tts_profile',
+            target_id=profile_id,
+            status='error',
+            detail={'message': str(error)},
+        )
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
+        record_admin_write(
+            'update_tts_profile',
+            'tts_profile',
+            target_id=profile_id,
+            status='error',
+            detail={'message': str(error)},
+        )
         raise HTTPException(status_code=400, detail=str(error)) from error
     except sqlite3.IntegrityError as error:
+        record_admin_write(
+            'update_tts_profile',
+            'tts_profile',
+            target_id=profile_id,
+            status='error',
+            detail={'message': '音色名称重复，请换一个名字。'},
+        )
         raise HTTPException(status_code=400, detail='音色名称重复，请换一个名字。') from error
 
 
 @router.post('/tts/profiles/{profile_id}/activate')
-async def set_active_tts_profile(profile_id: int) -> dict[str, Any]:
+async def set_active_tts_profile(profile_id: int, background_tasks: BackgroundTasks) -> dict[str, Any]:
     profile = activate_tts_profile(profile_id)
     if not profile:
+        record_admin_write(
+            'activate_tts_profile',
+            'tts_profile',
+            target_id=profile_id,
+            status='error',
+            detail={'message': 'TTS profile not found.'},
+        )
         raise HTTPException(status_code=404, detail='TTS profile not found.')
+    queue_result = _queue_question_audio_refresh(
+        background_tasks,
+        profile_id=profile['id'],
+        force=True,
+    )
+    record_admin_write(
+        'activate_tts_profile',
+        'tts_profile',
+        target_id=profile['id'],
+        status='success',
+        detail={
+            'voice': profile['voice'],
+            'audioPrepared': queue_result['prepared'] if queue_result else 0,
+        },
+    )
     return profile
 
 
@@ -111,17 +377,106 @@ async def get_tts_generations() -> list[dict[str, Any]]:
     return list_tts_generations()
 
 
+@router.post('/tts/question-audio/sync')
+async def sync_active_profile_question_audio(
+    payload: dict[str, Any],
+    background_tasks: BackgroundTasks,
+) -> dict[str, Any]:
+    force = payload.get('force') is not False
+    question_ids = payload.get('questionIds') if isinstance(payload.get('questionIds'), list) else None
+    queue_result = _queue_question_audio_refresh(
+        background_tasks,
+        question_ids=question_ids,
+        force=force,
+    )
+    if queue_result is None:
+        raise HTTPException(status_code=400, detail='No active TTS profile configured.')
+
+    record_admin_write(
+        'sync_question_audio_batch',
+        'question_audio_asset',
+        status='success',
+        detail={
+            'questionIds': queue_result['questionIds'],
+            'prepared': queue_result['prepared'],
+            'force': force,
+        },
+    )
+    return {
+        'ok': True,
+        **queue_result,
+    }
+
+
+@router.post('/questions/{question_id}/audio/sync')
+async def sync_question_audio(question_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    force = payload.get('force') is not False
+    try:
+        assets = await generate_question_audio_assets_for_question(
+            question_id,
+            force=force,
+        )
+        record_admin_write(
+            'sync_question_audio_single',
+            'question_audio_asset',
+            target_id=question_id,
+            status='success',
+            detail={
+                'questionId': question_id,
+                'force': force,
+                'assetCount': len(assets),
+            },
+        )
+        return {
+            'questionId': question_id,
+            'assets': assets,
+        }
+    except (LookupError, ValueError, RuntimeError) as error:
+        record_admin_write(
+            'sync_question_audio_single',
+            'question_audio_asset',
+            target_id=question_id,
+            status='error',
+            detail={'message': str(error)},
+        )
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
 @router.post('/tts/synthesize')
 async def synthesize_tts(payload: dict[str, Any]) -> dict[str, Any]:
     try:
-        return await synthesize_text(
+        record = await synthesize_text(
             text=str(payload.get('text') or ''),
             profile_id=payload.get('profileId'),
             context_tag=str(payload.get('contextTag') or 'preview'),
         )
+        record_admin_write(
+            'preview_tts',
+            'tts_generation',
+            target_id=record.get('id'),
+            status='success',
+            detail={
+                'profileId': payload.get('profileId'),
+                'contextTag': payload.get('contextTag') or 'preview',
+                'cached': record.get('cached'),
+            },
+        )
+        return record
     except ValueError as error:
+        record_admin_write(
+            'preview_tts',
+            'tts_generation',
+            status='error',
+            detail={'message': str(error)},
+        )
         raise HTTPException(status_code=400, detail=str(error)) from error
     except Exception as error:
+        record_admin_write(
+            'preview_tts',
+            'tts_generation',
+            status='error',
+            detail={'message': str(error)},
+        )
         raise HTTPException(status_code=400, detail=str(error)) from error
 
 

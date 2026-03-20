@@ -39,8 +39,8 @@ def get_game_tts_config() -> dict[str, Any]:
         }
 
     return {
-        'mode': 'remote' if HAS_TTS_KEY else 'browser',
-        'enabled': bool(HAS_TTS_KEY),
+        'mode': 'remote',
+        'enabled': True,
         'profile': {
             'id': profile['id'],
             'name': profile['name'],
@@ -74,7 +74,8 @@ async def synthesize_text(
         return {
             **cached,
             'cached': True,
-            'providerMode': 'remote' if HAS_TTS_KEY else 'browser',
+            'providerMode': 'remote',
+            'playbackSource': 'cache',
             'profile': profile,
         }
 
@@ -149,5 +150,6 @@ async def synthesize_text(
         **record,
         'cached': False,
         'providerMode': 'remote',
+        'playbackSource': 'live',
         'profile': profile,
     }

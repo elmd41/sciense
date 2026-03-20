@@ -45,6 +45,26 @@ Original prompt: 我现在觉得BOSS的攻击逻辑和攻击效果和攻击方�
 - 本轮静态验证已跑：
   - `npm run lint`
   - `npm run build`
+- 新增“小怪经验触发答题升级”主流程：
+  - 每关开场进入 `mob` 阶段，不再直接打 Boss。
+  - 阶段前哨固定 `33` kills，`11 / 22 / 33` 经验触发三次答题升级。
+  - 第三次题目结算后才进入 `Boss 入场`，Boss 战本身不再用时间 / 血量触发题目。
+  - 第三关 Boss 的 `enemyDrones` 仍保留为 Boss 机制，但不会计入前哨经验。
+- 新增模块：
+  - `src/game/stageEnemies.ts`
+  - `src/game/rendering/stageEnemies.ts`
+- 运行时与 HUD 已改：
+  - `GameRuntime` 新增 `stagePhase / mobKills / stageXp / xpPerQuestion / mobKillsTarget / questionsTriggeredFromXp / enemies`。
+  - `startStage()` 现在进入前哨清扫；新增 `startBossPhase()` 专门负责 Boss 入场重置。
+  - 顶部中区 HUD 在前哨阶段改为显示小怪标签、击落进度和下一题经验段。
+  - 底部新增大尺寸 `生命条 + 经验条`。
+  - `render_game_to_text` 已补充 `stagePhase / mobPhase / enemies`。
+- 视觉缩放同步收了一轮：
+  - Boss 绘制加了缩放，玩家机体也按自身中心做了缩放，避免扩大战场后模型显得过大。
+  - `StageIntro` 不再默认写成 Boss 已到场，改成运行时提供的 `前哨清扫 / Boss 入场` 两段文案。
+- 本轮继续按用户要求未跑实机 / Playwright，只做静态验证：
+  - `npm run lint`
+  - `npm run build`
 - 追加了全屏不变形修复：
   - `CanvasGame` 不再把 canvas 内部位图尺寸固定死在 `1600x900`，而是按真实视口和 DPR 动态重设。
   - 新增 `src/game/viewport.ts`，渲染改成“全屏 backdrop + 居中等比 viewport”，因此战斗内容、Boss 模型和顶部 HUD 不会再被横向拉伸。
@@ -58,11 +78,127 @@ Original prompt: 我现在觉得BOSS的攻击逻辑和攻击效果和攻击方�
   - `npm run lint`
   - `npm run build`
 - 追加了一次 Boss 吐槽去重：
+- 追加了战斗 HUD 收口与 Boss 入场演出重做：
+  - 待机页 Boss 预览已恢复；菜单战斗预览现在会显式按 `boss` 阶段渲染 Boss 模型。
+  - 战斗 HUD 已压缩成最小信息集：
+    - 顶部只保留 `得分`
+    - 前哨阶段顶部只显示 `小兵进度`
+    - Boss 阶段顶部只显示 `Boss 名称 + 血量条`
+    - 底部改成单行大面板，`生命条` 与 `经验条` 并排，不再分两行
+    - 删除了顶部原有的 `生命 / 超载 / 主炮 / 伴飞 / 馆长在线 / 门 / 自动开火 / 题目 x/3` 等常驻文字
+  - 阶段开始与 Boss 入场不再额外补一条重复的 `stageBanner`，避免和新的入场演出叠字。
+  - `Boss 入场` 现在改成专用警报演出：
+    - 战斗暂停期间使用斜向警告横幅
+    - 中央展示 Boss 模型
+    - 底部保留 Boss 标题和简短说明
+    - 不再沿用普通前哨介绍卡的同一套版式
+  - 普通前哨介绍卡同时收掉了“拖动闪避 · 自动开火”那条冗余说明。
+- 本轮仍按用户要求未跑实机 / Playwright，只做静态验证：
+  - `npm run lint`
+  - `npm run build`
+- 继续做了一轮升级卡池与平衡调整：
+  - 普通主炮基础冷却从 `182ms` 调整到 `206ms`，基础射速明显回收。
+  - `速射核心` 每层强化从 `-12ms` 改成 `-24ms`，现在会更有拿牌价值。
+  - 新增永久升级卡 `追猎导弹`：
+    - 新增 `missileLevel` 构筑字段，2 层上限
+    - 自动锁定最近威胁发射追踪导弹
+    - 新卡已接入卡池、应用逻辑、文本状态和升级预览
+  - 新增 `src/game/playerPalette.ts` 之后，玩家紫色系配色继续沿用到导弹表现上。
+  - `render_game_to_text` 已补充 `missileLevel / missileCooldownMs`。
+  - 本轮只修了导弹自己的冷却计时，不去动现有伴飞冷却节奏。
+- 本轮仍按用户要求未跑实机 / Playwright，只做静态验证：
+  - `npm run lint`
+  - `npm run build`
+- 继续收了一轮战斗表现与状态问题：
+  - 新增 `src/game/playerPalette.ts`，把玩家机体、主炮、永久伴飞激光的主色从蓝色拆成独立紫色方案，避免和第一关 Boss 视觉撞色。
+  - `drawPlayer` / `drawWingmanCraft` / 玩家子弹 / 伴飞激光 / 玩家命中脉冲 已切到新的紫色系；超载临时伴飞仍保留琥珀色用于区分临时爆发。
+  - 修了 Boss `20%` 濒死切段的状态机：
+    - 切段触发时会清空场上子弹、伴飞激光和 Boss hazard，避免切段时继续累计命中。
+    - 濒死切段期间后续命中不再继续叠加 overflow damage。
+    - `pendingPhaseBreak` 现在只锁定真正的停火窗口；漫画气泡可以继续停留，但不会把整段战斗都冻结。
+  - 重做了 Boss 入场演出：
+    - 去掉之前那条显得生硬的巨型警告板
+- 继续收了一轮 `追猎导弹` 表现：
+  - 导弹命中后现在会触发小范围紫色爆裂，不再只是单点命中。
+  - 新增 `stageEnemies.ts / bossStage3.ts` 的范围伤害入口，爆炸会按目标碰撞半径判定，避免视觉上“炸到了却没吃到”。
+  - `update.ts` 已把导弹碰撞接成“直接命中 + 小范围爆裂”，并在 Boss 直击时显示 `导弹爆裂` 飘字。
+- 本轮继续按用户要求只做静态验证：
+  - `npm run lint`
+  - `npm run build`
+- 继续收了一轮 Boss 入场警报视觉：
+  - 去掉原来两条大面积斜向空心框，改成更克制的一条警戒带。
+  - `drawStageIntro()` 的 Boss 分支重画为：顶部信息面板 + 中央 Boss 锁定框 + 底部说明面板。
+  - 现在的入场结构更接近答题/战斗 HUD 的玻璃面板语言，不再像临时拼贴的警示框。
+- 顺手清掉了本轮暴露出来的静态问题：
+  - 新增最小 `src/admin/AdminApp.tsx` 占位入口，避免主应用因缺文件无法编译。
+  - `CanvasGame.tsx` 里对 `questionSeeds` 做了 `questionBankId` 归一化，消除 `null/undefined` 类型冲突。
+  - `sceneFlow.ts` 的 `buildQuestionResolution()` 已显式返回 `QuestionResolution | null`，修复音频文本角色类型漂移。
+- 本轮静态验证：
+  - `npm run lint`
+  - `npm run build`
+    - 改成更简洁的斜向警告带 + 中央 Boss 模型 + 上方目标面板 + 下方说明
+    - 保留“警告 / BOSS 入场”的节奏，但弱化了原先过于直白的 `WARNING WARNING WARNING` 堆字感
+- 本轮仍按用户要求未跑实机 / Playwright，只做静态验证：
+  - `npm run lint`
+  - `npm run build`
   - 开场吐槽和 20% 濒死吐槽不再同步写入 `stageBanner`。
   - 现在 Boss 相关台词只走 `bossDialogue` 漫画气泡，顶部横幅继续只给系统提示用，避免同一段文案在两个地方同时出现。
   - 本次静态验证已跑：
     - `npm run lint`
     - `npm run build`
+
+## 2026-03-19
+- 完成管理端 CRUD 审计闭环与固定讲解语音主链路：
+  - 后端新增 `question_tts_assets` 与 `admin_audit_log` 表。
+  - 新增 `backend_py/services/question_audio_service.py` 与 `backend_py/services/admin_audit_service.py`。
+  - `admin/bootstrap` 现在返回 `questionAudioAssets`、`audioGenerationSummary`、`lastAdminWriteAt`、`recentAdminWrites`。
+  - 管理端写操作已记录审计信息；题目写入、音色启用和批量补齐都会驱动讲解音频状态刷新。
+  - 游戏端讲解播放新增“题目固定资产优先”链路，命中时走 `question-asset`，缺失时再回退到实时 TTS / 浏览器朗读。
+- 管理端界面已改为 3 个 Tab：
+  - `题库`
+  - `讲解语音`
+  - `音色`
+- 修了管理端 Tab 被拉成竖向大胶囊的布局问题：
+  - 根因是 `src/admin/AdminApp.module.css` 里的 `.main` 只声明了两行，`tabs` 被放进 `1fr` 行后整排撑高。
+  - 现已改成 3 行布局，并把 Tab 重画为横向分段导航条。
+  - 左侧 `"按钮直连后端，讲解语音固定复用。"` 副标题已删除。
+  - 音色页的 `优化` 已改名为 `提示优化`，并补了实际作用说明；仅 `qwen3-tts-instruct-*` 模型可用，普通 `flash` 模型会禁用该项。
+- 本轮验证已跑：
+  - `npm run lint`
+  - `npm run build`
+  - 管理端截图回归：`output/web-game/admin-tabs-20260320`
+  - `summary.json` 控制台错误：`[]`
+- 游戏内实时生成语音链路已删除：
+  - 前端不再调用 `/api/game/tts/speak`，改为只请求固定题目讲解资产 `/api/game/tts/question-audio`。
+  - `src/lib/tts.ts` 已去掉浏览器本地朗读兜底；当前规则是“只有题目讲解且固定资产已就绪时才播放”。
+  - 终局称号文案不再触发语音播放，避免仍有非固定文本走语音链路。
+  - 后端 `backend_py/api/game_routes.py` 不再调用 `synthesize_text()`；固定资产不存在时返回 `404`，不会改走实时生成。
+- 本轮验证已跑：
+  - `python -m compileall backend_py`
+  - `npm run lint`
+  - `npm run build`
+  - 全文检索确认已无：
+    - `/api/game/tts/speak`
+    - `synthesizeGameSpeech`
+    - `SpeechSynthesisUtterance`
+- 管理端文案已明显压缩：
+  - 去掉大段说明，改成状态、时间、按钮和少量标签。
+- 本轮验证已跑：
+  - `python -m compileall backend_py`
+  - `npm run lint`
+  - `npm run build`
+  - Playwright 技能脚本：`output/web-game/admin-audio-integration-20260319`
+  - Playwright 管理端截图：`output/web-game/admin-tabs-20260319`
+  - 真链路 API 验证：
+    - 新建临时题后可在 `admin/bootstrap` 和 `game/bootstrap` 看到。
+    - 删除临时题后，题目和 `questionAudioAssets` 记录都会消失。
+    - 手工挂接现成缓存资产后，`/api/game/tts/speak` 已验证返回 `playbackSource=question-asset`。
+- 当前外部风险：
+  - 远端 DashScope TTS 新生成请求目前返回 `400 Bad Request`。
+  - 因此本轮验证里“固定资产命中播放链路”是通过现成缓存资产验证的；新音频生成失败时，资产状态会落成 `error`，游戏端会走回退链路。
+- 如果下个 agent 继续推进，优先看：
+  - 为什么当前 DashScope 新请求返回 `400`，是 key、模型、参数格式还是供应商策略变化。
+  - 管理端 Tab 目前功能已通，但视觉上还可以继续压缩左侧“最近写入”区域，提升首屏利用率。
 - 追加了第二、第三 Boss 的特征重构修正：
   - `重锤` 的横/纵锁区不再按玩家当前位置简单保留最近安全位，改成“分散安全口”生成器。
   - `重锤` 现在使用更多、更窄的锁区线：纵向 `11` 列、横向 `8` 带，安全口默认分散，减少连续一大块封锁或整片底部无压力的情况。

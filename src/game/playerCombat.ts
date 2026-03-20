@@ -1,19 +1,31 @@
 import {
   getEffectiveProjectileCount,
-  getMainFireCooldownMs,
   getMainFireDamage,
+  getMainFireCooldownMs,
   getWingmanBeamDamage,
   getWingmanSlots,
 } from './playerBuild'
+import {
+  getPlayerBeamAccent,
+  getPlayerBulletAccent,
+} from './playerPalette'
 import type { ResolvedWingmanCharge } from './battleFeedback'
-import type { GameRuntime, WingmanBeam } from './runtime'
+import type { Bullet, GameRuntime, WingmanBeam } from './runtime'
 
 const MAIN_PROJECTILE_SPEED = 660
 const MAIN_PROJECTILE_TTL_MS = 1700
 const MAIN_PROJECTILE_RADIUS = 7
+const HUNTER_MISSILE_SPEED = 420
+const HUNTER_MISSILE_TTL_MS = 2600
+const HUNTER_MISSILE_RADIUS = 10
 
 const WINGMAN_BEAM_TTL_MS = 240
 export const WINGMAN_FIRE_COOLDOWN_MS = 2400
+const HUNTER_MISSILE_COOLDOWN_MS_BY_LEVEL: Record<number, number> = {
+  0: 999999,
+  1: 3200,
+  2: 2400,
+}
 
 const SPREAD_BY_PROJECTILE_COUNT: Record<number, number[]> = {
   1: [0],
@@ -40,8 +52,90 @@ function pushMainProjectile(state: GameRuntime, x: number, y: number, angleOffse
     ttlMs: MAIN_PROJECTILE_TTL_MS,
     shape: 'pulse',
     source: 'player',
-    accent: '#61f3ff',
+    accent: getPlayerBulletAccent(damage),
   })
+}
+
+function getMissileSpreadX(missileLevel: number) {
+  if (missileLevel >= 2) {
+    return [-18, 18]
+  }
+
+  return [0]
+}
+
+export function getHunterMissileCooldownMs(missileLevel: number) {
+  return HUNTER_MISSILE_COOLDOWN_MS_BY_LEVEL[missileLevel] ?? HUNTER_MISSILE_COOLDOWN_MS_BY_LEVEL[2]
+}
+
+function getHunterMissileDamage(state: GameRuntime) {
+  return getMainFireDamage(state.player.build) + 3 + Math.max(0, state.player.build.missileLevel - 1)
+}
+
+function pushHunterMissile(
+  state: GameRuntime,
+  x: number,
+  y: number,
+  targetX: number,
+  targetY: number,
+  damage: number,
+) {
+  const dx = targetX - x
+  const dy = targetY - y
+  const distance = Math.hypot(dx, dy) || 1
+
+  state.bullets.push({
+    x,
+    y,
+    vx: (dx / distance) * HUNTER_MISSILE_SPEED,
+    vy: (dy / distance) * HUNTER_MISSILE_SPEED,
+    r: HUNTER_MISSILE_RADIUS,
+    damage,
+    owner: 'player',
+    ttlMs: HUNTER_MISSILE_TTL_MS,
+    shape: 'missile',
+    source: 'missile',
+    accent: getPlayerBulletAccent(damage),
+  })
+}
+
+export function fireHunterMissiles(state: GameRuntime, target: { x: number; y: number }) {
+  const missileLevel = state.player.build.missileLevel
+  if (missileLevel <= 0) {
+    return
+  }
+
+  const damage = getHunterMissileDamage(state)
+  getMissileSpreadX(missileLevel).forEach((offsetX, index) => {
+    pushHunterMissile(
+      state,
+      state.player.x + offsetX,
+      state.player.y - 28 - index * 4,
+      target.x,
+      target.y,
+      damage,
+    )
+  })
+
+  state.player.missileCooldownMs = getHunterMissileCooldownMs(missileLevel)
+}
+
+export function updateHunterMissileTrajectory(
+  bullet: Bullet,
+  targetX: number,
+  targetY: number,
+  dtMs: number,
+) {
+  const speed = Math.hypot(bullet.vx, bullet.vy) || HUNTER_MISSILE_SPEED
+  const dx = targetX - bullet.x
+  const dy = targetY - bullet.y
+  const distance = Math.hypot(dx, dy) || 1
+  const desiredVx = (dx / distance) * speed
+  const desiredVy = (dy / distance) * speed
+  const turn = Math.min(1, dtMs / 220)
+
+  bullet.vx += (desiredVx - bullet.vx) * turn
+  bullet.vy += (desiredVy - bullet.vy) * turn
 }
 
 export function getWingmanWorldSlots(state: GameRuntime) {
@@ -75,7 +169,7 @@ function createWingmanBeam(state: GameRuntime, x: number, y: number, temporary: 
     ttlMs: WINGMAN_BEAM_TTL_MS,
     maxTtlMs: WINGMAN_BEAM_TTL_MS,
     damage: getWingmanBeamDamage(state.player.build),
-    accent: temporary ? '#ffc16b' : '#61f3ff',
+    accent: getPlayerBeamAccent(temporary),
     temporary,
   }
 }

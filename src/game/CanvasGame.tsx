@@ -31,7 +31,7 @@ import {
   refillMissionQuestionQueue,
   warmQuestionBank,
   renderCurrentFrame,
-  speakText,
+  speakQuestionExplanation,
 } from './sceneFlow'
 import { applyUpgradeCard, buildUpgradeOffer } from './upgrades'
 import {
@@ -251,7 +251,10 @@ export function CanvasGame() {
 
       if (bootstrapResult.status === 'fulfilled') {
         if (bootstrapResult.value.questionSeeds.length > 0) {
-          runtime.questionSeedPool = bootstrapResult.value.questionSeeds
+          runtime.questionSeedPool = bootstrapResult.value.questionSeeds.map((seed) => ({
+            ...seed,
+            questionBankId: seed.questionBankId ?? undefined,
+          }))
           if (runtime.scene === 'menu') {
             runtime.questionSeedDeck = []
             runtime.questionSeedQueue = []
@@ -388,7 +391,11 @@ export function CanvasGame() {
       resolution.isCorrect ? 90 : 160,
       resolution.isCorrect ? 4 : 8,
     )
-    speakText(resolution.explanation)
+    speakQuestionExplanation(
+      resolution.explanation,
+      resolution.questionBankId ?? null,
+      resolution.explanationTextRole,
+    )
     const holdMs = getExplanationHoldMs(resolution.isCorrect)
     const rewardOffer =
       resolution.isCorrect && !currentModal.rewardOfferGenerated

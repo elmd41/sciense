@@ -9,6 +9,7 @@ from ..data.default_question_bank import DEFAULT_QUESTION_BANK, DEFAULT_TTS_PROF
 from ..db import get_connection, utc_now_iso
 from ..utils.request_payload import normalize_choices
 from ..utils.string_utils import clamp_id, clamp_text
+from .admin_audit_service import get_last_admin_write_at, list_admin_writes
 from .ai_client import client, create_json_completion
 
 SHARED_QUESTION_STAGE_TAG = 'global'
@@ -288,6 +289,7 @@ def seed_default_content() -> None:
 
 def import_default_questions() -> dict[str, Any]:
     inserted = 0
+    inserted_ids: list[int] = []
     now = utc_now_iso()
     with get_connection() as connection:
         for question in DEFAULT_QUESTION_BANK:
@@ -325,9 +327,14 @@ def import_default_questions() -> dict[str, Any]:
                     now,
                 ),
             )
+            inserted_ids.append(connection.execute('SELECT last_insert_rowid()').fetchone()[0])
             inserted += 1
 
-    return {'inserted': inserted, 'totalDefaults': len(DEFAULT_QUESTION_BANK)}
+    return {
+        'inserted': inserted,
+        'totalDefaults': len(DEFAULT_QUESTION_BANK),
+        'questionIds': inserted_ids,
+    }
 
 
 async def generate_questions(payload: dict[str, Any]) -> dict[str, Any]:
@@ -464,6 +471,7 @@ def get_active_question_seeds() -> list[dict[str, Any]]:
         seeds.append(
             {
                 'id': question['code'],
+                'questionBankId': question['id'],
                 'topic': question['topic'],
                 'prompt': question['prompt'],
                 'correctId': question['correctId'],
@@ -553,6 +561,9 @@ def upsert_question(payload: dict[str, Any], question_id: int | None = None) -> 
 
 
 def delete_question(question_id: int) -> None:
+    from .question_audio_service import delete_question_audio_assets
+
+    delete_question_audio_assets(question_id)
     with get_connection() as connection:
         cursor = connection.execute('DELETE FROM question_bank WHERE id = ?', (question_id,))
         if cursor.rowcount == 0:
@@ -741,15 +752,22 @@ def upsert_tts_generation(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_admin_bootstrap() -> dict[str, Any]:
+    from .question_audio_service import build_question_audio_summary, list_question_audio_assets
+
     active_profile = get_active_tts_profile()
     questions = list_questions()
     profiles = list_tts_profiles()
     generations = list_tts_generations()
+    active_profile_id = active_profile['id'] if active_profile else None
     return {
         'questions': questions,
         'ttsProfiles': profiles,
         'ttsGenerations': generations,
+        'questionAudioAssets': list_question_audio_assets(active_profile_id) if active_profile_id else [],
+        'audioGenerationSummary': build_question_audio_summary(active_profile_id),
         'activeQuestionCount': len([item for item in questions if item['isActive']]),
         'activeTtsProfile': active_profile,
         'voicePresets': VOICE_PRESETS,
+        'lastAdminWriteAt': get_last_admin_write_at(),
+        'recentAdminWrites': list_admin_writes(),
     }

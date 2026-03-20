@@ -1,5 +1,5 @@
-import type { GameTtsConfig } from '../types/game'
-import { synthesizeGameSpeech } from './ai'
+import type { GameTtsConfig, QuestionAudioTextRole } from '../types/game'
+import { fetchQuestionSpeechAsset } from './ai'
 
 let currentConfig: GameTtsConfig = {
   mode: 'browser',
@@ -17,19 +17,6 @@ export function configureManagedTts(config: GameTtsConfig | null | undefined) {
   }
 }
 
-function speakBrowserText(text: string) {
-  if (!text || !('speechSynthesis' in window)) {
-    return
-  }
-
-  const utterance = new SpeechSynthesisUtterance(text)
-  utterance.lang = 'zh-CN'
-  utterance.rate = 1.02
-  utterance.pitch = 1
-  window.speechSynthesis.cancel()
-  window.speechSynthesis.speak(utterance)
-}
-
 export function stopManagedSpeech() {
   requestVersion += 1
   currentAudio?.pause()
@@ -37,19 +24,29 @@ export function stopManagedSpeech() {
   window.speechSynthesis?.cancel()
 }
 
-export function speakManagedText(text: string, contextTag = 'gameplay') {
+export function speakManagedText(
+  text: string,
+  contextTag = 'gameplay',
+  options?: {
+    questionBankId?: number | null
+    textRole?: QuestionAudioTextRole
+  },
+) {
   const safeText = text.trim()
   if (!safeText || !currentConfig.enabled) {
     return
   }
 
-  const version = ++requestVersion
-  if (currentConfig.mode !== 'remote' || !currentConfig.profile?.id) {
-    speakBrowserText(safeText)
+  if (!options?.questionBankId || !options?.textRole) {
     return
   }
 
-  void synthesizeGameSpeech(safeText, contextTag)
+  const version = ++requestVersion
+  if (currentConfig.mode !== 'remote' || !currentConfig.profile?.id) {
+    return
+  }
+
+  void fetchQuestionSpeechAsset(options.questionBankId, options.textRole, contextTag)
     .then((record) => {
       if (requestVersion !== version) {
         return
@@ -58,13 +55,7 @@ export function speakManagedText(text: string, contextTag = 'gameplay') {
       currentAudio?.pause()
       const audio = new Audio(record.assetUrl)
       currentAudio = audio
-      void audio.play().catch(() => {
-        speakBrowserText(safeText)
-      })
+      void audio.play().catch(() => {})
     })
-    .catch(() => {
-      if (requestVersion === version) {
-        speakBrowserText(safeText)
-      }
-    })
+    .catch(() => {})
 }
