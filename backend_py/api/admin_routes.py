@@ -21,6 +21,7 @@ from ..services.admin_service import (
     upsert_question,
     upsert_tts_profile,
 )
+from ..services.telemetry import get_total_questions_served
 from ..services.question_audio_service import (
     generate_question_audio_assets_for_active_profile,
     generate_question_audio_assets_for_question,
@@ -59,6 +60,14 @@ def _queue_question_audio_refresh(
 @router.get('/bootstrap')
 async def get_admin_bootstrap() -> Dict[str, Any]:
     return build_admin_bootstrap()
+
+
+@router.get('/stats')
+async def get_usage_stats() -> Dict[str, Any]:
+    """获取使用统计"""
+    return {
+        'totalQuestionsServed': get_total_questions_served(),
+    }
 
 
 @router.post('/security/admin-key')
