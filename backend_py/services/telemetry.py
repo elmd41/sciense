@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Dict
 
 
-telemetry: dict[str, Any] = {
+telemetry: Dict[str, Any] = {
     'lastQuestionSource': 'none',
     'lastQuestionMode': 'idle',
     'lastQuestionBatchCount': 0,
@@ -12,7 +12,7 @@ telemetry: dict[str, Any] = {
 }
 
 
-def log_ai_event(kind: str, details: dict[str, Any]) -> None:
+def log_ai_event(kind: str, details: Dict[str, Any]) -> None:
     parts = [f'{key}={value}' for key, value in details.items() if value not in (None, '', [])]
     print(f"[AI][{kind}] {' '.join(parts)}".rstrip())
 
@@ -65,5 +65,5 @@ def record_question_telemetry(
     )
 
 
-def get_ai_telemetry() -> dict[str, Any]:
+def get_ai_telemetry() -> Dict[str, Any]:
     return telemetry.copy()

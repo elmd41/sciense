@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Dict, List
 
 from openai import AsyncOpenAI
 
@@ -15,7 +15,7 @@ def _flatten_content(content: Any) -> str:
         return content
 
     if isinstance(content, list):
-        chunks: list[str] = []
+        chunks: List[str] = []
         for item in content:
             if isinstance(item, dict) and item.get('type') == 'text':
                 chunks.append(str(item.get('text') or ''))
@@ -28,14 +28,14 @@ def _flatten_content(content: Any) -> str:
 
 async def create_json_completion(
     *,
-    messages: list[dict[str, str]],
+    messages: List[Dict[str, str]],
     temperature: float,
     max_tokens: int,
-) -> dict[str, Any]:
+) -> Dict[str, Any]:
     if client is None:
         raise RuntimeError('AI client unavailable.')
 
-    request: dict[str, Any] = {
+    request: Dict[str, Any] = {
         'model': MODEL,
         'temperature': temperature,
         'max_tokens': max_tokens,

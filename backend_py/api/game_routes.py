@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Dict
 
 from fastapi import APIRouter, HTTPException
 
@@ -12,7 +12,7 @@ router = APIRouter(prefix='/game')
 
 
 @router.get('/bootstrap')
-async def get_game_bootstrap() -> dict[str, Any]:
+async def get_game_bootstrap() -> Dict[str, Any]:
     question_seeds = get_active_question_seeds()
     return {
         'questionSeeds': question_seeds,
@@ -22,7 +22,7 @@ async def get_game_bootstrap() -> dict[str, Any]:
 
 
 @router.post('/tts/question-audio')
-async def get_game_question_audio(payload: dict[str, Any]) -> dict[str, Any]:
+async def get_game_question_audio(payload: Dict[str, Any]) -> Dict[str, Any]:
     try:
         question_id = payload.get('questionId')
         text_role = payload.get('textRole')

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Dict, List, Optional
 
 from ..db import get_connection, utc_now_iso
 
 
-def _row_to_dict(row: Any) -> dict[str, Any]:
+def _row_to_dict(row: Any) -> Dict[str, Any]:
     detail_payload: Any = None
     raw_detail = row['detail_json']
     if raw_detail:
@@ -30,10 +30,10 @@ def record_admin_write(
     action_type: str,
     target_type: str,
     *,
-    target_id: int | None = None,
+    target_id: Optional[int ] = None,
     status: str = 'success',
-    detail: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+    detail: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     now = utc_now_iso()
     serialized_detail = json.dumps(detail, ensure_ascii=False) if detail else None
 
@@ -56,7 +56,7 @@ def record_admin_write(
     return _row_to_dict(row)
 
 
-def list_admin_writes(limit: int = 8) -> list[dict[str, Any]]:
+def list_admin_writes(limit: int = 8) -> List[Dict[str, Any]]:
     with get_connection() as connection:
         rows = connection.execute(
             '''
@@ -70,7 +70,7 @@ def list_admin_writes(limit: int = 8) -> list[dict[str, Any]]:
     return [_row_to_dict(row) for row in rows]
 
 
-def get_last_admin_write_at() -> str | None:
+def get_last_admin_write_at() -> Optional[str ]:
     with get_connection() as connection:
         row = connection.execute(
             '''

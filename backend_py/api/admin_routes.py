@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import FileResponse
@@ -35,10 +35,10 @@ public_router = APIRouter(prefix='/admin')
 def _queue_question_audio_refresh(
     background_tasks: BackgroundTasks,
     *,
-    profile_id: int | None = None,
-    question_ids: list[int] | None = None,
+    profile_id: Optional[int ] = None,
+    question_ids: Optional[List[int]] = None,
     force: bool = False,
-) -> dict[str, Any] | None:
+) -> Optional[Dict[str, Any]]:
     target_profile_id = profile_id or (get_active_tts_profile() or {}).get('id')
     if not target_profile_id:
         return None
@@ -57,12 +57,12 @@ def _queue_question_audio_refresh(
 
 
 @router.get('/bootstrap')
-async def get_admin_bootstrap() -> dict[str, Any]:
+async def get_admin_bootstrap() -> Dict[str, Any]:
     return build_admin_bootstrap()
 
 
 @router.post('/security/admin-key')
-async def rotate_admin_key(payload: dict[str, Any]) -> dict[str, Any]:
+async def rotate_admin_key(payload: Dict[str, Any]) -> Dict[str, Any]:
     current_key = str(payload.get('currentKey') or '').strip()
     new_key = str(payload.get('newKey') or '').strip()
     confirm_key = str(payload.get('confirmKey') or '').strip()
@@ -111,7 +111,7 @@ async def rotate_admin_key(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.post('/questions/import-defaults')
-async def import_question_defaults(background_tasks: BackgroundTasks) -> dict[str, Any]:
+async def import_question_defaults(background_tasks: BackgroundTasks) -> Dict[str, Any]:
     result = import_default_questions()
     queue_result = None
     if result.get('questionIds'):
@@ -134,7 +134,7 @@ async def import_question_defaults(background_tasks: BackgroundTasks) -> dict[st
 
 
 @router.post('/questions/generate')
-async def generate_ai_questions(payload: dict[str, Any], background_tasks: BackgroundTasks) -> dict[str, Any]:
+async def generate_ai_questions(payload: Dict[str, Any], background_tasks: BackgroundTasks) -> Dict[str, Any]:
     try:
         result = await generate_questions(payload)
         inserted_ids = [question['id'] for question in result.get('questions', [])]
@@ -176,7 +176,7 @@ async def generate_ai_questions(payload: dict[str, Any], background_tasks: Backg
 
 
 @router.post('/questions')
-async def create_question(payload: dict[str, Any], background_tasks: BackgroundTasks) -> dict[str, Any]:
+async def create_question(payload: Dict[str, Any], background_tasks: BackgroundTasks) -> Dict[str, Any]:
     try:
         question = upsert_question(payload)
         queue_result = None
@@ -219,9 +219,9 @@ async def create_question(payload: dict[str, Any], background_tasks: BackgroundT
 @router.put('/questions/{question_id}')
 async def update_question(
     question_id: int,
-    payload: dict[str, Any],
+    payload: Dict[str, Any],
     background_tasks: BackgroundTasks,
-) -> dict[str, Any]:
+) -> Dict[str, Any]:
     try:
         question = upsert_question(payload, question_id)
         queue_result = None
@@ -273,7 +273,7 @@ async def update_question(
 
 
 @router.delete('/questions/{question_id}')
-async def remove_question(question_id: int) -> dict[str, Any]:
+async def remove_question(question_id: int) -> Dict[str, Any]:
     try:
         delete_question(question_id)
     except LookupError as error:
@@ -295,7 +295,7 @@ async def remove_question(question_id: int) -> dict[str, Any]:
 
 
 @router.post('/tts/profiles')
-async def create_tts_profile(payload: dict[str, Any], background_tasks: BackgroundTasks) -> dict[str, Any]:
+async def create_tts_profile(payload: Dict[str, Any], background_tasks: BackgroundTasks) -> Dict[str, Any]:
     try:
         profile = upsert_tts_profile(payload)
         queue_result = None
@@ -338,9 +338,9 @@ async def create_tts_profile(payload: dict[str, Any], background_tasks: Backgrou
 @router.put('/tts/profiles/{profile_id}')
 async def update_tts_profile(
     profile_id: int,
-    payload: dict[str, Any],
+    payload: Dict[str, Any],
     background_tasks: BackgroundTasks,
-) -> dict[str, Any]:
+) -> Dict[str, Any]:
     try:
         profile = upsert_tts_profile(payload, profile_id)
         queue_result = None
@@ -392,7 +392,7 @@ async def update_tts_profile(
 
 
 @router.post('/tts/profiles/{profile_id}/activate')
-async def set_active_tts_profile(profile_id: int, background_tasks: BackgroundTasks) -> dict[str, Any]:
+async def set_active_tts_profile(profile_id: int, background_tasks: BackgroundTasks) -> Dict[str, Any]:
     profile = activate_tts_profile(profile_id)
     if not profile:
         record_admin_write(
@@ -422,15 +422,15 @@ async def set_active_tts_profile(profile_id: int, background_tasks: BackgroundTa
 
 
 @router.get('/tts/generations')
-async def get_tts_generations() -> list[dict[str, Any]]:
+async def get_tts_generations() -> List[Dict[str, Any]]:
     return list_tts_generations()
 
 
 @router.post('/tts/question-audio/sync')
 async def sync_active_profile_question_audio(
-    payload: dict[str, Any],
+    payload: Dict[str, Any],
     background_tasks: BackgroundTasks,
-) -> dict[str, Any]:
+) -> Dict[str, Any]:
     force = payload.get('force') is not False
     question_ids = payload.get('questionIds') if isinstance(payload.get('questionIds'), list) else None
     queue_result = _queue_question_audio_refresh(
@@ -458,7 +458,7 @@ async def sync_active_profile_question_audio(
 
 
 @router.post('/questions/{question_id}/audio/sync')
-async def sync_question_audio(question_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+async def sync_question_audio(question_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
     force = payload.get('force') is not False
     try:
         assets = await generate_question_audio_assets_for_question(
@@ -492,7 +492,7 @@ async def sync_question_audio(question_id: int, payload: dict[str, Any]) -> dict
 
 
 @router.post('/tts/synthesize')
-async def synthesize_tts(payload: dict[str, Any]) -> dict[str, Any]:
+async def synthesize_tts(payload: Dict[str, Any]) -> Dict[str, Any]:
     try:
         record = await synthesize_text(
             text=str(payload.get('text') or ''),

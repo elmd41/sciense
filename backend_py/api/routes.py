@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any
+from typing import Any, Dict, List
 
 from fastapi import APIRouter
 
@@ -23,7 +23,7 @@ router = APIRouter()
 
 
 @router.get('/health', response_model=AiHealthStatus)
-async def get_health() -> dict[str, Any]:
+async def get_health() -> Dict[str, Any]:
     return {
         'mode': 'live' if client else 'fallback',
         'configured': HAS_API_KEY,
@@ -34,7 +34,7 @@ async def get_health() -> dict[str, Any]:
 
 
 @router.post('/ai/react', response_model=AiReaction)
-async def create_reaction(payload: dict[str, Any]) -> dict[str, Any]:
+async def create_reaction(payload: Dict[str, Any]) -> Dict[str, Any]:
     fallback = build_fallback_reaction(payload.get('event'), payload.get('session'))
 
     if not client:
@@ -68,7 +68,7 @@ async def create_reaction(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.post('/ai/finale', response_model=FinaleProfile)
-async def create_finale(payload: dict[str, Any]) -> dict[str, Any]:
+async def create_finale(payload: Dict[str, Any]) -> Dict[str, Any]:
     fallback = build_fallback_finale(payload.get('session'))
 
     if not client:
@@ -99,7 +99,7 @@ async def create_finale(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.post('/ai/question', response_model=MissionQuestion)
-async def create_question(payload: dict[str, Any]) -> dict[str, Any]:
+async def create_question(payload: Dict[str, Any]) -> Dict[str, Any]:
     started_at = time.perf_counter()
     fallback = build_fallback_question(payload)
 
@@ -165,8 +165,8 @@ async def create_question(payload: dict[str, Any]) -> dict[str, Any]:
         return fallback
 
 
-@router.post('/ai/question-batch', response_model=list[MissionQuestion])
-async def create_question_batch(payload: dict[str, Any]) -> list[dict[str, Any]]:
+@router.post('/ai/question-batch', response_model=List[MissionQuestion])
+async def create_question_batch(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
     started_at = time.perf_counter()
     mode = 'background' if payload.get('mode') == 'background' else 'boot'
     fallback = build_fallback_question_batch(payload.get('seeds'))

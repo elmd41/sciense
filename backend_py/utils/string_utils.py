@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Dict, List, Optional
 
 
-def parse_json_object(value: str | None) -> dict[str, Any] | None:
+def parse_json_object(value: Optional[str ]) -> Optional[Dict[str, Any]]:
     if not value or not isinstance(value, str):
         return None
 
@@ -30,7 +30,7 @@ def clamp_text(text: str, max_length: int) -> str:
     return text if len(text) <= max_length else f'{text[:max_length - 1]}…'
 
 
-def normalize_enum(value: Any, allowed: list[str], fallback: str) -> str:
+def normalize_enum(value: Any, allowed: List[str], fallback: str) -> str:
     return value if value in allowed else fallback
 
 

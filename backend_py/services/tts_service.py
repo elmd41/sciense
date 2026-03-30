@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import Any
+from typing import Any, Dict, Optional
 
 import httpx
 
@@ -11,7 +11,7 @@ from ..db import file_from_cache, utc_now_iso
 from .admin_service import get_active_tts_profile, get_cached_tts_generation, get_tts_profile, upsert_tts_generation
 
 
-def _build_cache_key(profile: dict[str, Any], text: str) -> str:
+def _build_cache_key(profile: Dict[str, Any], text: str) -> str:
     digest = hashlib.sha256(
         '|'.join(
             [
@@ -29,7 +29,7 @@ def _build_cache_key(profile: dict[str, Any], text: str) -> str:
     return digest[:32]
 
 
-def get_game_tts_config() -> dict[str, Any]:
+def get_game_tts_config() -> Dict[str, Any]:
     profile = get_active_tts_profile()
     if not profile:
         return {
@@ -53,9 +53,9 @@ def get_game_tts_config() -> dict[str, Any]:
 async def synthesize_text(
     *,
     text: str,
-    profile_id: int | None = None,
+    profile_id: Optional[int ] = None,
     context_tag: str = 'preview',
-) -> dict[str, Any]:
+) -> Dict[str, Any]:
     cleaned_text = text.strip()
     if not cleaned_text:
         raise ValueError('Text is empty.')
@@ -82,7 +82,7 @@ async def synthesize_text(
     if not HAS_TTS_KEY:
         raise RuntimeError('Alibaba TTS key is not configured.')
 
-    payload: dict[str, Any] = {
+    payload: Dict[str, Any] = {
         'model': profile.get('model') or TTS_MODEL,
         'input': {
             'text': cleaned_text,

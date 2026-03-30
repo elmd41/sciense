@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import List
+
 import os
 import sys
 from pathlib import Path
@@ -23,7 +25,7 @@ ENV_FILE_PATH = WORKSPACE_DIR / '.env'
 load_dotenv(ENV_FILE_PATH)
 
 
-def _split_csv_env(name: str, default: str) -> list[str]:
+def _split_csv_env(name: str, default: str) -> List[str]:
     raw_value = os.getenv(name, default)
     return [item.strip() for item in raw_value.split(',') if item.strip()]
 

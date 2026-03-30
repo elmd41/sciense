@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Dict, Optional
 
 from ..utils.request_payload import sanitize_seed, sanitize_stage
 
 
-def build_fallback_reaction(event: dict[str, Any] | None, session: dict[str, Any] | None) -> dict[str, Any]:
+def build_fallback_reaction(event: Optional[Dict[str, Any]], session: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if not event or not session:
         return {
             'text': '舰桥在线，任务数据正在同步。',
@@ -56,7 +56,7 @@ def build_fallback_reaction(event: dict[str, Any] | None, session: dict[str, Any
     }
 
 
-def build_fallback_finale(session: dict[str, Any] | None) -> dict[str, Any]:
+def build_fallback_finale(session: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if not session:
         return {
             'title': '新星访客',
@@ -90,7 +90,7 @@ def build_fallback_finale(session: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
-def build_fallback_question(payload: dict[str, Any] | None) -> dict[str, Any]:
+def build_fallback_question(payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     data = payload or {}
     stage = sanitize_stage(data.get('stage'))
     seed = sanitize_seed(data.get('seed'))

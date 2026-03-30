@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Dict, List, Set
 
 from .string_utils import (
     clamp_id,
@@ -12,12 +12,12 @@ from .string_utils import (
 
 
 def normalize_choices(
-    input_choices: list[dict[str, Any]] | None,
-    fallback_choices: list[dict[str, str]],
-) -> list[dict[str, str]]:
+    input_choices: List[Dict[str, Any]] | None,
+    fallback_choices: List[Dict[str, str]],
+) -> List[Dict[str, str]]:
     source = input_choices if isinstance(input_choices, list) and len(input_choices) >= 3 else fallback_choices
-    seen: set[str] = set()
-    normalized: list[dict[str, str]] = []
+    seen: Set[str] = set()
+    normalized: List[Dict[str, str]] = []
 
     for index, choice in enumerate(source):
         fallback = (
@@ -45,7 +45,7 @@ def normalize_choices(
     return normalized[:3]
 
 
-def sanitize_stage(input_data: Any) -> dict[str, Any]:
+def sanitize_stage(input_data: Any) -> Dict[str, Any]:
     data = input_data or {}
     return {
         'id': safe_text(data.get('id'), 32, 'unknown-stage'),
@@ -55,7 +55,7 @@ def sanitize_stage(input_data: Any) -> dict[str, Any]:
     }
 
 
-def sanitize_session(input_data: Any) -> dict[str, Any]:
+def sanitize_session(input_data: Any) -> Dict[str, Any]:
     data = input_data or {}
     return {
         'score': int(data.get('score') or 0),
@@ -65,7 +65,7 @@ def sanitize_session(input_data: Any) -> dict[str, Any]:
     }
 
 
-def sanitize_seed(input_data: Any) -> dict[str, Any]:
+def sanitize_seed(input_data: Any) -> Dict[str, Any]:
     data = input_data or {}
     fallback_choices = [
         {'id': 'option-a', 'label': '选项 A'},

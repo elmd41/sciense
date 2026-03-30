@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel
 
@@ -9,12 +9,12 @@ class AiHealthStatus(BaseModel):
     mode: Literal['live', 'fallback']
     configured: bool
     model: str
-    provider: str | None = None
-    lastQuestionSource: Literal['live', 'fallback', 'mixed', 'none'] | None = None
-    lastQuestionMode: Literal['idle', 'single', 'boot', 'background'] | None = None
-    lastQuestionBatchCount: int | None = None
-    lastQuestionDurationMs: int | None = None
-    lastError: str | None = None
+    provider: Optional[str ] = None
+    lastQuestionSource: Optional[Literal['live', 'fallback', 'mixed', 'none']] = None
+    lastQuestionMode: Optional[Literal['idle', 'single', 'boot', 'background']] = None
+    lastQuestionBatchCount: Optional[int ] = None
+    lastQuestionDurationMs: Optional[int ] = None
+    lastError: Optional[str ] = None
 
 
 class AiReaction(BaseModel):
@@ -42,7 +42,7 @@ class MissionQuestion(BaseModel):
     id: str
     topic: str
     prompt: str
-    choices: list[AiQuestionChoice]
+    choices: List[AiQuestionChoice]
     correctId: str
     rewardType: Literal['weapon', 'shield', 'overdrive']
     rewardValue: int

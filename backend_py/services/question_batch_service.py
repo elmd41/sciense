@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Dict, List, Optional
 
 from ..data.fallbacks import build_fallback_question
 from ..utils.request_payload import sanitize_seed, sanitize_session
@@ -9,7 +9,7 @@ from ..utils.string_utils import clamp_id, clamp_text
 from .ai_client import create_json_completion
 
 
-def _build_batch_payload(seed: dict[str, Any]) -> dict[str, Any]:
+def _build_batch_payload(seed: Dict[str, Any]) -> Dict[str, Any]:
     return {
         'id': seed['id'],
         'topic': seed['topic'],
@@ -20,9 +20,9 @@ def _build_batch_payload(seed: dict[str, Any]) -> dict[str, Any]:
 
 async def create_live_question_batch(
     *,
-    session: dict[str, Any] | None,
-    seeds: list[dict[str, Any]] | None,
-) -> list[dict[str, Any]]:
+    session: Optional[Dict[str, Any]],
+    seeds: List[Dict[str, Any]] | None,
+) -> List[Dict[str, Any]]:
     safe_session = sanitize_session(session)
     safe_seeds = [sanitize_seed(seed) for seed in (seeds or [])]
 
@@ -62,7 +62,7 @@ async def create_live_question_batch(
 
     raw_questions = parsed.get('questions') if isinstance(parsed.get('questions'), list) else []
 
-    results: list[dict[str, Any]] = []
+    results: List[Dict[str, Any]] = []
     for index, seed in enumerate(safe_seeds):
         if index >= len(raw_questions) or not isinstance(raw_questions[index], dict):
             results.append(
@@ -99,7 +99,7 @@ async def create_live_question_batch(
     return results
 
 
-def build_fallback_question_batch(seeds: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+def build_fallback_question_batch(seeds: List[Dict[str, Any]] | None) -> List[Dict[str, Any]]:
     safe_seeds = [sanitize_seed(seed) for seed in (seeds or [])]
     return [
         build_fallback_question(

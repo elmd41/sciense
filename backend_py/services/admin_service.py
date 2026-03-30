@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import Any
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from ..data.default_question_bank import DEFAULT_QUESTION_BANK, DEFAULT_TTS_PROFILES, VOICE_PRESETS
 from ..db import get_connection, utc_now_iso
@@ -18,7 +18,7 @@ SHARED_QUESTION_REWARD_VALUE = 1
 EDITOR_CHOICE_IDS = ['option-a', 'option-b', 'option-c']
 
 
-def _question_row_to_dict(row: Any) -> dict[str, Any]:
+def _question_row_to_dict(row: Any) -> Dict[str, Any]:
     return {
         'id': row['id'],
         'code': row['code'],
@@ -36,7 +36,7 @@ def _question_row_to_dict(row: Any) -> dict[str, Any]:
     }
 
 
-def _tts_row_to_dict(row: Any) -> dict[str, Any]:
+def _tts_row_to_dict(row: Any) -> Dict[str, Any]:
     return {
         'id': row['id'],
         'name': row['name'],
@@ -53,7 +53,7 @@ def _tts_row_to_dict(row: Any) -> dict[str, Any]:
     }
 
 
-def _tts_generation_to_dict(row: Any) -> dict[str, Any]:
+def _tts_generation_to_dict(row: Any) -> Dict[str, Any]:
     return {
         'id': row['id'],
         'profileId': row['profile_id'],
@@ -72,7 +72,7 @@ def _tts_generation_to_dict(row: Any) -> dict[str, Any]:
     }
 
 
-def _normalize_question_payload(payload: dict[str, Any]) -> dict[str, Any]:
+def _normalize_question_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     choices = payload.get('choices') if isinstance(payload.get('choices'), list) else []
     normalized_choices = []
     correct_choice_index = 0
@@ -125,7 +125,7 @@ def _normalize_question_payload(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _normalize_tts_payload(payload: dict[str, Any]) -> dict[str, Any]:
+def _normalize_tts_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     voice = str(payload.get('voice') or 'Cherry').strip() or 'Cherry'
     language_type = str(payload.get('languageType') or 'Chinese').strip() or 'Chinese'
     model = str(payload.get('model') or 'qwen3-tts-flash').strip()
@@ -150,12 +150,12 @@ def _build_prompt_key(topic: str, prompt: str) -> str:
     return f"{_normalize_duplicate_key(topic)}|{_normalize_duplicate_key(prompt)}"
 
 
-def _build_question_key(topic: str, prompt: str, choices: list[dict[str, Any]], correct_id: str) -> str:
+def _build_question_key(topic: str, prompt: str, choices: List[Dict[str, Any]], correct_id: str) -> str:
     labels = '|'.join(_normalize_duplicate_key(str(choice.get('label') or '')) for choice in choices)
     return f'{_build_prompt_key(topic, prompt)}|{labels}|{_normalize_duplicate_key(correct_id)}'
 
 
-def _build_unique_code(topic: str, prompt: str, existing_codes: set[str]) -> str:
+def _build_unique_code(topic: str, prompt: str, existing_codes: Set[str]) -> str:
     topic_prefix = clamp_id(topic or 'science')[:10] or 'science'
     base = clamp_id(topic_prefix)[:17] or 'science'
 
@@ -170,11 +170,11 @@ def _build_unique_code(topic: str, prompt: str, existing_codes: set[str]) -> str
 
 
 def _build_existing_question_indexes(
-    rows: list[dict[str, Any]],
-) -> tuple[set[str], set[str], set[str]]:
-    prompt_keys: set[str] = set()
-    question_keys: set[str] = set()
-    codes: set[str] = set()
+    rows: List[Dict[str, Any]],
+) -> Tuple[Set[str], Set[str], Set[str]]:
+    prompt_keys: Set[str] = set()
+    question_keys: Set[str] = set()
+    codes: Set[str] = set()
 
     for row in rows:
         prompt_keys.add(_build_prompt_key(row['topic'], row['prompt']))
@@ -192,10 +192,10 @@ def _build_existing_question_indexes(
 
 
 def _normalize_generated_question(
-    payload: dict[str, Any],
+    payload: Dict[str, Any],
     *,
-    existing_codes: set[str],
-) -> dict[str, Any]:
+    existing_codes: Set[str],
+) -> Dict[str, Any]:
     raw_choices = normalize_choices(payload.get('choices'), [])
     topic = clamp_text(str(payload.get('topic') or '科学知识').strip() or '科学知识', 20)
     prompt = clamp_text(str(payload.get('prompt') or '请选择正确答案').strip() or '请选择正确答案', 44)
@@ -287,9 +287,9 @@ def seed_default_content() -> None:
             )
 
 
-def import_default_questions() -> dict[str, Any]:
+def import_default_questions() -> Dict[str, Any]:
     inserted = 0
-    inserted_ids: list[int] = []
+    inserted_ids: List[int] = []
     now = utc_now_iso()
     with get_connection() as connection:
         for question in DEFAULT_QUESTION_BANK:
@@ -337,7 +337,7 @@ def import_default_questions() -> dict[str, Any]:
     }
 
 
-async def generate_questions(payload: dict[str, Any]) -> dict[str, Any]:
+async def generate_questions(payload: Dict[str, Any]) -> Dict[str, Any]:
     if client is None:
         raise RuntimeError('AI 题目生成功能需要先配置 AI_API_KEY。')
 
@@ -350,7 +350,7 @@ async def generate_questions(payload: dict[str, Any]) -> dict[str, Any]:
 
     existing_questions = list_questions()
     prompt_keys, question_keys, existing_codes = _build_existing_question_indexes(existing_questions)
-    inserted_questions: list[dict[str, Any]] = []
+    inserted_questions: List[Dict[str, Any]] = []
     skipped_duplicates = 0
 
     existing_examples = [
@@ -442,7 +442,7 @@ async def generate_questions(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def list_questions() -> list[dict[str, Any]]:
+def list_questions() -> List[Dict[str, Any]]:
     with get_connection() as connection:
         rows = connection.execute(
             '''
@@ -454,7 +454,7 @@ def list_questions() -> list[dict[str, Any]]:
     return [_question_row_to_dict(row) for row in rows]
 
 
-def get_active_question_seeds() -> list[dict[str, Any]]:
+def get_active_question_seeds() -> List[Dict[str, Any]]:
     with get_connection() as connection:
         rows = connection.execute(
             '''
@@ -487,7 +487,7 @@ def get_active_question_seeds() -> list[dict[str, Any]]:
     return seeds
 
 
-def upsert_question(payload: dict[str, Any], question_id: int | None = None) -> dict[str, Any]:
+def upsert_question(payload: Dict[str, Any], question_id: Optional[int ] = None) -> Dict[str, Any]:
     normalized = _normalize_question_payload(payload)
     now = utc_now_iso()
 
@@ -570,7 +570,7 @@ def delete_question(question_id: int) -> None:
             raise LookupError('Question not found.')
 
 
-def list_tts_profiles() -> list[dict[str, Any]]:
+def list_tts_profiles() -> List[Dict[str, Any]]:
     with get_connection() as connection:
         rows = connection.execute(
             '''
@@ -582,7 +582,7 @@ def list_tts_profiles() -> list[dict[str, Any]]:
     return [_tts_row_to_dict(row) for row in rows]
 
 
-def get_tts_profile(profile_id: int) -> dict[str, Any] | None:
+def get_tts_profile(profile_id: int) -> Optional[Dict[str, Any]]:
     with get_connection() as connection:
         row = connection.execute(
             'SELECT * FROM tts_profiles WHERE id = ?',
@@ -591,7 +591,7 @@ def get_tts_profile(profile_id: int) -> dict[str, Any] | None:
     return _tts_row_to_dict(row) if row else None
 
 
-def get_active_tts_profile() -> dict[str, Any] | None:
+def get_active_tts_profile() -> Optional[Dict[str, Any]]:
     with get_connection() as connection:
         row = connection.execute(
             'SELECT * FROM tts_profiles WHERE is_active = 1 ORDER BY id DESC LIMIT 1'
@@ -599,7 +599,7 @@ def get_active_tts_profile() -> dict[str, Any] | None:
     return _tts_row_to_dict(row) if row else None
 
 
-def upsert_tts_profile(payload: dict[str, Any], profile_id: int | None = None) -> dict[str, Any]:
+def upsert_tts_profile(payload: Dict[str, Any], profile_id: Optional[int ] = None) -> Dict[str, Any]:
     normalized = _normalize_tts_payload(payload)
     now = utc_now_iso()
 
@@ -667,7 +667,7 @@ def upsert_tts_profile(payload: dict[str, Any], profile_id: int | None = None) -
     return _tts_row_to_dict(row)
 
 
-def activate_tts_profile(profile_id: int) -> dict[str, Any] | None:
+def activate_tts_profile(profile_id: int) -> Optional[Dict[str, Any]]:
     with get_connection() as connection:
         row = connection.execute('SELECT * FROM tts_profiles WHERE id = ?', (profile_id,)).fetchone()
         if row is None:
@@ -683,7 +683,7 @@ def activate_tts_profile(profile_id: int) -> dict[str, Any] | None:
     return _tts_row_to_dict(row) if row else None
 
 
-def list_tts_generations(limit: int = 24) -> list[dict[str, Any]]:
+def list_tts_generations(limit: int = 24) -> List[Dict[str, Any]]:
     with get_connection() as connection:
         rows = connection.execute(
             '''
@@ -697,7 +697,7 @@ def list_tts_generations(limit: int = 24) -> list[dict[str, Any]]:
     return [_tts_generation_to_dict(row) for row in rows]
 
 
-def get_cached_tts_generation(cache_key: str) -> dict[str, Any] | None:
+def get_cached_tts_generation(cache_key: str) -> Optional[Dict[str, Any]]:
     with get_connection() as connection:
         row = connection.execute(
             'SELECT * FROM tts_generations WHERE cache_key = ? LIMIT 1',
@@ -706,7 +706,7 @@ def get_cached_tts_generation(cache_key: str) -> dict[str, Any] | None:
     return _tts_generation_to_dict(row) if row else None
 
 
-def upsert_tts_generation(record: dict[str, Any]) -> dict[str, Any]:
+def upsert_tts_generation(record: Dict[str, Any]) -> Dict[str, Any]:
     with get_connection() as connection:
         connection.execute(
             '''
@@ -751,7 +751,7 @@ def upsert_tts_generation(record: dict[str, Any]) -> dict[str, Any]:
     return _tts_generation_to_dict(row)
 
 
-def build_admin_bootstrap() -> dict[str, Any]:
+def build_admin_bootstrap() -> Dict[str, Any]:
     from .question_audio_service import build_question_audio_summary, list_question_audio_assets
 
     active_profile = get_active_tts_profile()

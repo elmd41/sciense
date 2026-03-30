@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Dict, Optional
 
 from ..data.fallbacks import build_fallback_question
 from ..utils.request_payload import normalize_choices
@@ -13,7 +13,7 @@ from ..utils.string_utils import (
 )
 
 
-def normalize_reaction(input_data: dict[str, Any]) -> dict[str, Any]:
+def normalize_reaction(input_data: Dict[str, Any]) -> Dict[str, Any]:
     return {
         'text': clamp_text(str(input_data.get('text') or '舰桥在线，任务数据已经更新。'), 42),
         'mood': normalize_enum(
@@ -32,7 +32,7 @@ def normalize_reaction(input_data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def normalize_finale(input_data: dict[str, Any]) -> dict[str, Any]:
+def normalize_finale(input_data: Dict[str, Any]) -> Dict[str, Any]:
     return {
         'title': clamp_text(str(input_data.get('title') or '轨道侦察官'), 16),
         'summary': clamp_text(
@@ -44,7 +44,7 @@ def normalize_finale(input_data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def normalize_question(input_data: dict[str, Any], payload: dict[str, Any] | None) -> dict[str, Any]:
+def normalize_question(input_data: Dict[str, Any], payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     fallback = build_fallback_question(payload)
     choices = normalize_choices(input_data.get('choices'), fallback['choices'])
     correct_id_candidate = str(input_data.get('correctId') or fallback['correctId'])

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Dict, Iterable, List, Optional
 
 from ..db import get_connection, utc_now_iso
 
@@ -21,7 +21,7 @@ def _hash_text(text: str) -> str:
     return hashlib.sha256(text.strip().encode('utf-8')).hexdigest()[:24]
 
 
-def _asset_path_exists(asset_path: str | None) -> bool:
+def _asset_path_exists(asset_path: Optional[str ]) -> bool:
     if not asset_path:
         return False
     return Path(asset_path).exists()
@@ -32,7 +32,7 @@ def _question_text_for_role(question_row: Any, text_role: str) -> str:
     return str(question_row[role] or '').strip()
 
 
-def _get_profile_row(profile_id: int | None = None, *, active_only: bool = False) -> Any | None:
+def _get_profile_row(profile_id: Optional[int ] = None, *, active_only: bool = False) -> Optional[Any ]:
     with get_connection() as connection:
         if profile_id is not None:
             return connection.execute(
@@ -52,7 +52,7 @@ def _get_profile_row(profile_id: int | None = None, *, active_only: bool = False
     return None
 
 
-def _get_question_row(question_id: int) -> Any | None:
+def _get_question_row(question_id: int) -> Optional[Any ]:
     with get_connection() as connection:
         return connection.execute(
             '''
@@ -64,7 +64,7 @@ def _get_question_row(question_id: int) -> Any | None:
         ).fetchone()
 
 
-def _row_to_dict(row: Any) -> dict[str, Any]:
+def _row_to_dict(row: Any) -> Dict[str, Any]:
     role = _normalize_text_role(row['text_role'])
     preview_text = _question_text_for_role(row, role)
     current_hash = _hash_text(preview_text) if preview_text else ''
@@ -97,7 +97,7 @@ def _row_to_dict(row: Any) -> dict[str, Any]:
     }
 
 
-def _get_asset_row(question_id: int, profile_id: int, text_role: str) -> Any | None:
+def _get_asset_row(question_id: int, profile_id: int, text_role: str) -> Optional[Any ]:
     role = _normalize_text_role(text_role)
     with get_connection() as connection:
         return connection.execute(
@@ -129,11 +129,11 @@ def _upsert_asset_row(
     text_role: str,
     text_hash: str,
     status: str,
-    cache_key: str | None = None,
-    asset_path: str | None = None,
-    asset_url: str | None = None,
-    error_message: str | None = None,
-) -> dict[str, Any]:
+    cache_key: Optional[str ] = None,
+    asset_path: Optional[str ] = None,
+    asset_url: Optional[str ] = None,
+    error_message: Optional[str ] = None,
+) -> Dict[str, Any]:
     role = _normalize_text_role(text_role)
     if status not in QUESTION_AUDIO_STATUS:
         raise ValueError('Unsupported question audio status.')
@@ -176,9 +176,9 @@ def _upsert_asset_row(
     return _row_to_dict(asset_row)
 
 
-def list_question_audio_assets(profile_id: int | None = None) -> list[dict[str, Any]]:
-    conditions: list[str] = []
-    params: list[Any] = []
+def list_question_audio_assets(profile_id: Optional[int ] = None) -> List[Dict[str, Any]]:
+    conditions: List[str] = []
+    params: List[Any] = []
     if profile_id is not None:
         conditions.append('asset.profile_id = ?')
         params.append(profile_id)
@@ -213,9 +213,9 @@ def list_question_audio_assets(profile_id: int | None = None) -> list[dict[str, 
 def get_question_audio_asset(
     question_id: int,
     *,
-    profile_id: int | None = None,
+    profile_id: Optional[int ] = None,
     text_role: str,
-) -> dict[str, Any] | None:
+) -> Optional[Dict[str, Any]]:
     profile_row = _get_profile_row(profile_id, active_only=profile_id is None)
     if profile_row is None:
         return None
@@ -224,7 +224,7 @@ def get_question_audio_asset(
     return _row_to_dict(row) if row else None
 
 
-def build_question_audio_summary(profile_id: int | None = None) -> dict[str, Any]:
+def build_question_audio_summary(profile_id: Optional[int ] = None) -> Dict[str, Any]:
     profile_row = _get_profile_row(profile_id, active_only=profile_id is None)
     active_profile_id = profile_row['id'] if profile_row else None
 
@@ -255,7 +255,7 @@ def build_question_audio_summary(profile_id: int | None = None) -> dict[str, Any
     }
 
 
-def mark_question_audio_assets_stale(question_id: int) -> list[dict[str, Any]]:
+def mark_question_audio_assets_stale(question_id: int) -> List[Dict[str, Any]]:
     question_row = _get_question_row(question_id)
     if question_row is None:
         raise LookupError('Question not found.')
@@ -299,7 +299,7 @@ def prepare_question_audio_assets_for_profile(
     *,
     question_ids: Iterable[int] | None = None,
     force: bool = False,
-) -> dict[str, Any]:
+) -> Dict[str, Any]:
     selected_question_ids = list(dict.fromkeys(question_ids or []))
     with get_connection() as connection:
         if not selected_question_ids:
@@ -365,7 +365,7 @@ def prepare_question_audio_assets_for_profile(
     }
 
 
-def _cleanup_orphaned_asset_file(asset_path: str | None) -> None:
+def _cleanup_orphaned_asset_file(asset_path: Optional[str ]) -> None:
     if not asset_path:
         return
     path = Path(asset_path)
@@ -413,9 +413,9 @@ async def generate_question_audio_asset(
     question_id: int,
     *,
     text_role: str,
-    profile_id: int | None = None,
+    profile_id: Optional[int ] = None,
     force: bool = False,
-) -> dict[str, Any]:
+) -> Dict[str, Any]:
     from .tts_service import synthesize_text
 
     role = _normalize_text_role(text_role)
@@ -482,10 +482,10 @@ async def generate_question_audio_asset(
 async def generate_question_audio_assets_for_question(
     question_id: int,
     *,
-    profile_id: int | None = None,
+    profile_id: Optional[int ] = None,
     force: bool = False,
-) -> list[dict[str, Any]]:
-    generated_assets: list[dict[str, Any]] = []
+) -> List[Dict[str, Any]]:
+    generated_assets: List[Dict[str, Any]] = []
     for role in QUESTION_AUDIO_TEXT_ROLES:
         try:
             generated_assets.append(
@@ -513,7 +513,7 @@ async def generate_question_audio_assets_for_active_profile(
     question_ids: Iterable[int] | None = None,
     *,
     force: bool = False,
-) -> dict[str, Any]:
+) -> Dict[str, Any]:
     profile_row = _get_profile_row(active_only=True)
     if profile_row is None:
         raise RuntimeError('No active TTS profile configured.')
@@ -524,7 +524,7 @@ async def generate_question_audio_assets_for_active_profile(
         force=force,
     )
     generated = 0
-    errors: list[dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
 
     for question_id in prepared['questionIds']:
         for role in QUESTION_AUDIO_TEXT_ROLES:
@@ -558,8 +558,8 @@ def get_question_audio_playback(
     question_id: int,
     *,
     text_role: str,
-    profile_id: int | None = None,
-) -> dict[str, Any] | None:
+    profile_id: Optional[int ] = None,
+) -> Optional[Dict[str, Any]]:
     asset = get_question_audio_asset(
         question_id,
         profile_id=profile_id,
