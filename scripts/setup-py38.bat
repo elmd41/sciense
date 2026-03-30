@@ -7,6 +7,12 @@ for %%I in ("%ROOT%") do set "ROOT=%%~fI"
 set "VENV_DIR=%ROOT%\.venv-py38"
 set "PYTHON_EXE=%VENV_DIR%\Scripts\python.exe"
 
+REM Clear proxy settings
+set HTTP_PROXY=
+set HTTPS_PROXY=
+set http_proxy=
+set https_proxy=
+
 where py >nul 2>&1
 if errorlevel 1 (
   echo [ERROR] Python Launcher py.exe not found.
@@ -30,15 +36,14 @@ if not exist "%PYTHON_EXE%" (
   )
 )
 
-echo [setup-py38] Upgrading pip toolchain (using tsinghua mirror)...
-"%PYTHON_EXE%" -m pip install --upgrade pip setuptools wheel -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn
-if errorlevel 1 (
-  echo [ERROR] Failed to upgrade pip/setuptools/wheel
-  exit /b 1
-)
+echo [setup-py38] Upgrading pip...
+"%PYTHON_EXE%" -m pip install --upgrade pip -i http://mirrors.aliyun.com/pypi/simple/ --trusted-host mirrors.aliyun.com
 
-echo [setup-py38] Installing requirements.txt (using tsinghua mirror)...
-"%PYTHON_EXE%" -m pip install -r "%ROOT%\requirements.txt" -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn
+echo [setup-py38] Installing setuptools wheel...
+"%PYTHON_EXE%" -m pip install setuptools wheel -i http://mirrors.aliyun.com/pypi/simple/ --trusted-host mirrors.aliyun.com
+
+echo [setup-py38] Installing requirements.txt...
+"%PYTHON_EXE%" -m pip install -r "%ROOT%\requirements.txt" -i http://mirrors.aliyun.com/pypi/simple/ --trusted-host mirrors.aliyun.com
 if errorlevel 1 (
   echo [ERROR] Failed to install Python dependencies
   exit /b 1
