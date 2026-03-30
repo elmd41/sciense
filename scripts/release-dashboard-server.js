@@ -211,20 +211,38 @@ function openPy38DownloadJob() {
   }
   const job = createJob('openPy38Download', '打开 Python 3.8 下载页');
   const url = 'https://www.python.org/downloads/release/python-3810/';
+  
+  // 尝试使用 explorer 打开（更可靠）
   const child = spawn(
-    'cmd.exe',
-    ['/d', '/s', '/c', `start "" "${url}"`],
+    'explorer',
+    [url],
     {
-      cwd: ROOT_DIR,
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
     },
   );
   child.unref();
+  
   child.on('error', (err) => {
-    appendLog(job, `打开浏览器失败: ${err.message}`);
+    appendLog(job, `explorer 失败，尝试 cmd: ${err.message}`);
+    // 备选方案：使用 cmd start
+    const fallback = spawn(
+      'cmd.exe',
+      ['/c', 'start', url],
+      {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      },
+    );
+    fallback.unref();
+    fallback.on('error', (err2) => {
+      appendLog(job, `cmd start 也失败: ${err2.message}`);
+      appendLog(job, `请手动复制链接到浏览器: ${url}`);
+    });
   });
+  
   appendLog(job, `正在打开: ${url}`);
   finishJob(job, 0);
   return { job };
