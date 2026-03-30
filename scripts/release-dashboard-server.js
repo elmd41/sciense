@@ -210,9 +210,10 @@ function openPy38DownloadJob() {
     return { error: 'Another job is running. Please wait for it to finish.' };
   }
   const job = createJob('openPy38Download', '打开 Python 3.8 下载页');
+  const url = 'https://www.python.org/downloads/release/python-3810/';
   const child = spawn(
     'cmd.exe',
-    ['/d', '/s', '/c', 'start "" "https://www.python.org/downloads/release/python-3810/"'],
+    ['/d', '/s', '/c', `start "" "${url}"`],
     {
       cwd: ROOT_DIR,
       detached: true,
@@ -221,6 +222,10 @@ function openPy38DownloadJob() {
     },
   );
   child.unref();
+  child.on('error', (err) => {
+    appendLog(job, `打开浏览器失败: ${err.message}`);
+  });
+  appendLog(job, `正在打开: ${url}`);
   finishJob(job, 0);
   return { job };
 }
