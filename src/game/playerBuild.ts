@@ -12,7 +12,7 @@ export interface WingmanSlot {
   temporary: boolean
 }
 
-export const BASE_PLAYER_HP = 3
+export const BASE_PLAYER_HP = 5
 export const BASE_PLAYER_MAX_HP = 5
 export const MAX_PLAYER_HP = 15
 

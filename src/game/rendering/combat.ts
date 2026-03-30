@@ -1760,36 +1760,42 @@ function drawCompactMeter(
 ) {
   const { x, y, w, label, value, accent, ratio, highlight = 0 } = options
   const safeRatio = Math.max(0, Math.min(1, ratio))
+  const h = 36 // 整个框的高度
 
-  ctx.fillStyle = withAlpha(accent, 0.92)
-  ctx.font = `800 13px ${DISPLAY_FONT}`
-  ctx.fillText(label, x, y + 14)
-
-  ctx.fillStyle = '#f8fdff'
-  ctx.font = `800 22px ${UI_FONT}`
-  ctx.fillText(value, x, y + 42)
-
-  ctx.fillStyle = 'rgba(255,255,255,0.08)'
+  // 背景填充（半透明深色）
+  ctx.fillStyle = 'rgba(0,0,0,0.28)'
   ctx.beginPath()
-  ctx.roundRect(x, y + 54, w, 10, 5)
+  ctx.roundRect(x, y, w, h, 8)
   ctx.fill()
 
-  ctx.fillStyle = accent
-  ctx.beginPath()
-  ctx.roundRect(x, y + 54, w * safeRatio, 10, 5)
-  ctx.fill()
-
-  if (highlight > 0) {
-    const glow = ctx.createLinearGradient(x, y + 54, x + w, y + 54)
-    glow.addColorStop(0, withAlpha(accent, 0))
-    glow.addColorStop(0.5, withAlpha('#ffffff', 0.18 + highlight * 0.2))
-    glow.addColorStop(1, withAlpha(accent, 0))
-    ctx.strokeStyle = glow
-    ctx.lineWidth = 2
+  // 进度条填充（填满整个框）
+  if (safeRatio > 0) {
+    ctx.fillStyle = withAlpha(accent, 0.5 + highlight * 0.15)
     ctx.beginPath()
-    ctx.roundRect(x - 4, y + 50, w + 8, 18, 8)
-    ctx.stroke()
+    ctx.roundRect(x, y, w * safeRatio, h, 8)
+    ctx.fill()
   }
+
+  // 高亮效果
+  if (highlight > 0) {
+    const glow = ctx.createLinearGradient(x, y, x + w, y)
+    glow.addColorStop(0, withAlpha(accent, 0))
+    glow.addColorStop(0.5, withAlpha('#ffffff', 0.12 + highlight * 0.18))
+    glow.addColorStop(1, withAlpha(accent, 0))
+    ctx.fillStyle = glow
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, 8)
+    ctx.fill()
+  }
+
+  // 标签和数值叠加在进度条上方
+  ctx.fillStyle = 'rgba(255,255,255,0.9)'
+  ctx.font = `800 12px ${DISPLAY_FONT}`
+  ctx.fillText(label, x + 12, y + 15)
+
+  ctx.fillStyle = '#ffffff'
+  ctx.font = `800 20px ${UI_FONT}`
+  ctx.fillText(value, x + 12, y + 32)
 }
 
 export function drawHud(ctx: CanvasRenderingContext2D, state: GameRuntime) {
@@ -1932,7 +1938,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: GameRuntime) {
     w: meterWidth,
     label: '生命',
     value: `${hpPrimary}/${Math.max(1, hpSecondary)}`,
-    accent: '#ffc16b',
+    accent: '#ffe066',
     ratio: hpRatio,
     highlight: getHudHighlightProgress(state.feedback, 'hp'),
   })
@@ -1941,7 +1947,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   ctx.lineWidth = 1
   ctx.beginPath()
   ctx.moveTo(GAME_WIDTH / 2, GAME_HEIGHT - 88)
-  ctx.lineTo(GAME_WIDTH / 2, GAME_HEIGHT - 48)
+  ctx.lineTo(GAME_WIDTH / 2, GAME_HEIGHT - 52)
   ctx.stroke()
 
   drawCompactMeter(ctx, {

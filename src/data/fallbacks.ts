@@ -20,14 +20,14 @@ const rewardMap: Record<KnowledgeWave['reward'], RewardKind> = {
 
 const getMoodFromEvent = (event: GameEvent, session: SessionState): AiReaction => {
   if (event.isCorrect && event.combo >= 2) {
-    return {
-      text: '连续判断稳定，舰桥准备把下一轮火力再抬一级。',
-      mood: 'delighted',
-      animation: 'celebrate',
-      priority: 'high',
-      speak: true,
-      source: 'fallback',
-    }
+  return {
+    text: '连续判断稳定，舰桥准备把下一轮火力再抬一级。',
+    mood: 'delighted',
+    animation: 'celebrate',
+    priority: 'high',
+    speak: false,
+    source: 'fallback',
+  }
   }
 
   if (event.isCorrect) {
@@ -36,7 +36,7 @@ const getMoodFromEvent = (event: GameEvent, session: SessionState): AiReaction =
       mood: 'supportive',
       animation: 'pulse',
       priority: 'medium',
-      speak: true,
+      speak: false,
       source: 'fallback',
     }
   }
@@ -47,7 +47,7 @@ const getMoodFromEvent = (event: GameEvent, session: SessionState): AiReaction =
       mood: 'analytical',
       animation: 'scan',
       priority: 'high',
-      speak: true,
+      speak: false,
       source: 'fallback',
     }
   }
@@ -57,7 +57,7 @@ const getMoodFromEvent = (event: GameEvent, session: SessionState): AiReaction =
     mood: 'alert',
     animation: 'console',
     priority: 'medium',
-    speak: true,
+    speak: false,
     source: 'fallback',
   }
 }

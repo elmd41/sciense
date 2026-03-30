@@ -193,6 +193,7 @@ function spawnStageEnemy(state: GameRuntime) {
 function trySpawnStageEnemy(state: GameRuntime) {
   if (
     state.stagePhase !== 'mob' ||
+    state.stageIntroMs > 0 ||
     state.mobSpawned >= state.mobKillsTarget ||
     state.enemies.length >= getStageEnemyCap(state) ||
     state.questionTriggerPending ||
@@ -316,6 +317,11 @@ function updateTerminalSubunit(enemy: StageEnemy, state: GameRuntime, dt: number
 export function updateStageEnemies(state: GameRuntime, dtMs: number) {
   if (state.stagePhase !== 'mob') {
     state.enemies = []
+    return
+  }
+
+  // 3S介绍阶段暂停敌人移动和攻击
+  if (state.stageIntroMs > 0) {
     return
   }
 

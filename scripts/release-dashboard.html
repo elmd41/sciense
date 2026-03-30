@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>发布控制台</title>
+    <style>
+      :root {
+        --bg: #0d1117;
+        --panel: #161b22;
+        --panel-2: #1f2630;
+        --text: #e6edf3;
+        --muted: #9da7b3;
+        --ok: #3fb950;
+        --warn: #d29922;
+        --err: #f85149;
+        --accent: #2f81f7;
+        --border: #30363d;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: radial-gradient(circle at top right, #172033 0%, var(--bg) 45%);
+        color: var(--text);
+        font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      }
+      .wrap {
+        max-width: 1100px;
+        margin: 24px auto;
+        padding: 0 16px;
+      }
+      .grid {
+        display: grid;
+        gap: 16px;
+      }
+      .card {
+        background: linear-gradient(180deg, var(--panel) 0%, #11161d 100%);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px;
+      }
+      .title {
+        margin: 0 0 8px;
+        font-size: 20px;
+      }
+      .sub {
+        color: var(--muted);
+        margin: 0;
+      }
+      .info-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 12px;
+      }
+      .badge {
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 6px 10px;
+        font-size: 13px;
+      }
+      .buttons {
+        display: grid;
+        gap: 10px;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      }
+      button {
+        background: #1f6feb;
+        border: none;
+        color: #fff;
+        border-radius: 10px;
+        padding: 12px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: #30363d;
+      }
+      button.warn {
+        background: #9a6700;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      .status {
+        font-weight: 700;
+      }
+      .status.running {
+        color: var(--warn);
+      }
+      .status.success {
+        color: var(--ok);
+      }
+      .status.failed {
+        color: var(--err);
+      }
+      .log {
+        background: #0a0d12;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        height: 360px;
+        overflow: auto;
+        padding: 10px;
+        white-space: pre-wrap;
+        font-family: Consolas, "Cascadia Mono", monospace;
+        font-size: 12px;
+      }
+      .jobs {
+        margin-top: 10px;
+        border-top: 1px solid var(--border);
+      }
+      .job-item {
+        padding: 10px 0;
+        border-bottom: 1px solid var(--border);
+      }
+      .job-item small {
+        color: var(--muted);
+      }
+      .row-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .guide {
+        margin-top: 10px;
+        border: 1px solid #7a5a00;
+        background: rgba(154, 103, 0, 0.16);
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 13px;
+        color: #ffd98e;
+        display: none;
+      }
+      a {
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap grid">
+      <section class="card">
+        <h1 class="title">Sciense 发布控制台</h1>
+        <p class="sub">用于一键更新代码、打包安装包、执行安装。</p>
+        <div class="info-row">
+          <span class="badge" id="branch">分支：-</span>
+          <span class="badge" id="dirty">工作区：-</span>
+          <span class="badge" id="py38">Python3.8：检测中</span>
+          <span class="badge" id="latest">最新安装包：-</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="buttons">
+          <button data-action="updateCode">1）安全更新代码（有改动会拦截）</button>
+          <button data-action="prepareEnv">2）准备环境（npm + py38）</button>
+          <button data-action="buildExe" data-requires="py38">3）打包 EXE</button>
+          <button class="warn" data-action="updateAndBuild" data-requires="py38">安全更新并打包（一步完成）</button>
+          <button class="secondary" data-action="installLatest">安装最新 EXE</button>
+          <button class="secondary" data-action="openReleaseDir">打开 release-electron 目录</button>
+          <button class="secondary" data-action="openPy38Download">下载 Python 3.8</button>
+        </div>
+        <p class="hint">注意：请在源码所在机器上运行本控制台；若有未提交改动，更新步骤会自动阻止拉取。</p>
+        <div class="guide" id="py38-guide"></div>
+      </section>
+
+      <section class="card">
+        <div class="row-head">
+          <div>当前任务：<span id="job-status" class="status">空闲</span></div>
+          <div class="hint" id="job-id">任务：-</div>
+        </div>
+        <div class="log" id="log"></div>
+      </section>
+
+      <section class="card">
+        <h3 style="margin: 0 0 8px">最近任务</h3>
+        <div id="jobs" class="jobs"></div>
+      </section>
+    </div>
+
+    <script>
+      const state = {
+        runningJobId: null,
+        selectedJobId: null,
+        python38Available: false,
+      };
+
+      async function api(path, options = {}) {
+        const res = await fetch(path, {
+          method: options.method || "GET",
+          headers: { "Content-Type": "application/json" },
+          body: options.body ? JSON.stringify(options.body) : undefined,
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `Request failed: ${res.status}`);
+        return data;
+      }
+
+      function setStatus(text, type = "") {
+        const el = document.getElementById("job-status");
+        el.textContent = text;
+        el.className = `status ${type}`;
+      }
+
+      function setLog(lines) {
+        const el = document.getElementById("log");
+        el.textContent = lines.length ? lines.join("\n") : "（暂无日志）";
+        el.scrollTop = el.scrollHeight;
+      }
+
+      function statusText(status) {
+        if (status === "running") return "运行中";
+        if (status === "success") return "成功";
+        if (status === "failed") return "失败";
+        return status || "-";
+      }
+
+      function updateButtons(isRunning, python38) {
+        for (const btn of document.querySelectorAll("button[data-action]")) {
+          btn.disabled = isRunning;
+        }
+        for (const btn of document.querySelectorAll('button[data-requires="py38"]')) {
+          btn.disabled = isRunning || !python38.available;
+        }
+      }
+
+      function renderPython38Status(python38) {
+        const py38Badge = document.getElementById("py38");
+        const guide = document.getElementById("py38-guide");
+        if (python38.available) {
+          const version = (python38.version || "").split(" ")[0];
+          py38Badge.textContent = `Python3.8：已安装 ${version ? `(${version})` : ""}`.trim();
+          py38Badge.title = python38.message || "";
+          guide.style.display = "none";
+          guide.textContent = "";
+          return;
+        }
+
+        py38Badge.textContent = "Python3.8：未安装";
+        py38Badge.title = python38.message || "";
+        guide.style.display = "block";
+        guide.textContent =
+          "当前未检测到可用的 Python 3.8。请先点击“下载 Python 3.8”完成安装，再执行“准备环境”或“打包 EXE”。";
+      }
+
+      function renderJobs(jobs) {
+        const box = document.getElementById("jobs");
+        if (!jobs.length) {
+          box.innerHTML = '<p class="hint">暂无任务。</p>';
+          return;
+        }
+        box.innerHTML = jobs
+          .map(
+            (job) => `
+            <div class="job-item">
+              <div class="row-head">
+                <strong>${job.id}. ${job.label}</strong>
+                <span class="status ${job.status}">${statusText(job.status)}</span>
+              </div>
+              <small>开始：${job.startedAt || "-"} | 结束：${job.endedAt || "-"} | 退出码：${
+              job.exitCode === null ? "-" : job.exitCode
+            }</small>
+            </div>
+          `,
+          )
+          .join("");
+      }
+
+      async function refreshStatus() {
+        const [status, jobList] = await Promise.all([api("/api/status"), api("/api/jobs")]);
+        state.runningJobId = status.runningJobId;
+
+        document.getElementById("branch").textContent = `分支：${status.git.branch}`;
+        document.getElementById("dirty").textContent = `工作区：${
+          status.git.dirty ? "有改动" : "干净"
+        }`;
+        renderPython38Status(status.python38 || { available: false });
+        document.getElementById("latest").textContent = status.latestInstaller
+          ? `最新安装包：${status.latestInstaller.name}`
+          : "最新安装包：未找到";
+
+        renderJobs(jobList.jobs);
+        updateButtons(Boolean(state.runningJobId), status.python38 || { available: false });
+
+        const jobId = state.runningJobId || state.selectedJobId || (jobList.jobs[0] && jobList.jobs[0].id);
+        if (!jobId) {
+          setStatus("空闲");
+          setLog([]);
+          document.getElementById("job-id").textContent = "任务：-";
+          return;
+        }
+
+        state.selectedJobId = jobId;
+        const job = await api(`/api/job/${jobId}`);
+        document.getElementById("job-id").textContent = `任务：${job.id}（${job.label}）`;
+        if (job.status === "running") setStatus("运行中", "running");
+        if (job.status === "success") setStatus("成功", "success");
+        if (job.status === "failed") setStatus("失败", "failed");
+        setLog(job.logs || []);
+      }
+
+      async function runAction(action) {
+        try {
+          await api("/api/run", { method: "POST", body: { action } });
+          await refreshStatus();
+        } catch (error) {
+          alert(`操作失败：${error.message}`);
+        }
+      }
+
+      for (const btn of document.querySelectorAll("button[data-action]")) {
+        btn.addEventListener("click", () => runAction(btn.dataset.action));
+      }
+
+      refreshStatus();
+      setInterval(() => {
+        refreshStatus().catch((err) => {
+          setStatus("连接异常", "failed");
+          setLog([String(err.message || err)]);
+        });
+      }, 1800);
+    </script>
+  </body>
+</html>

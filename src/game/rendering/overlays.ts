@@ -18,62 +18,6 @@ import {
   withAlpha,
 } from './shared'
 
-function drawBossIntroRibbon(
-  ctx: CanvasRenderingContext2D,
-  {
-    y,
-    rotation,
-    accent,
-    text,
-  }: {
-    y: number
-    rotation: number
-    accent: string
-    text: string
-  },
-) {
-  ctx.save()
-  ctx.translate(GAME_WIDTH / 2, y)
-  ctx.rotate(rotation)
-
-  const width = 1420
-  const height = 78
-  const gradient = ctx.createLinearGradient(-width / 2, 0, width / 2, 0)
-  gradient.addColorStop(0, 'rgba(18, 10, 18, 0)')
-  gradient.addColorStop(0.16, 'rgba(18, 10, 18, 0.88)')
-  gradient.addColorStop(0.84, 'rgba(18, 10, 18, 0.88)')
-  gradient.addColorStop(1, 'rgba(18, 10, 18, 0)')
-
-  ctx.fillStyle = gradient
-  ctx.beginPath()
-  ctx.roundRect(-width / 2, -height / 2, width, height, 24)
-  ctx.fill()
-
-  ctx.strokeStyle = withAlpha(accent, 0.9)
-  ctx.lineWidth = 3
-  ctx.beginPath()
-  ctx.roundRect(-width / 2, -height / 2, width, height, 24)
-  ctx.stroke()
-
-  ctx.strokeStyle = withAlpha(accent, 0.28)
-  ctx.lineWidth = 1
-  ctx.beginPath()
-  ctx.moveTo(-width / 2 + 34, -height / 2 + 18)
-  ctx.lineTo(width / 2 - 34, -height / 2 + 18)
-  ctx.moveTo(-width / 2 + 34, height / 2 - 18)
-  ctx.lineTo(width / 2 - 34, height / 2 - 18)
-  ctx.stroke()
-
-  ctx.fillStyle = withAlpha(accent, 0.76)
-  ctx.font = `900 28px ${DISPLAY_FONT}`
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(text, 0, 4)
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'alphabetic'
-  ctx.restore()
-}
-
 function drawBossTargetFrame(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -257,25 +201,18 @@ export function drawStageIntro(ctx: CanvasRenderingContext2D, state: GameRuntime
     ctx.fillStyle = `rgba(4, 10, 18, ${0.52 + alpha * 0.24})`
     ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT)
 
-    const warningGlow = ctx.createRadialGradient(
+    const stageGlow = ctx.createRadialGradient(
       GAME_WIDTH / 2,
-      286,
+      324,
       40,
       GAME_WIDTH / 2,
-      286,
-      620,
+      324,
+      560,
     )
-    warningGlow.addColorStop(0, 'rgba(255,143,106,0.18)')
-    warningGlow.addColorStop(1, 'rgba(255,143,106,0)')
-    ctx.fillStyle = warningGlow
+    stageGlow.addColorStop(0, withAlpha(stage.accent, 0.16))
+    stageGlow.addColorStop(1, withAlpha(stage.accent, 0))
+    ctx.fillStyle = stageGlow
     ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT)
-
-    drawBossIntroRibbon(ctx, {
-      y: 286,
-      rotation: -0.082,
-      accent: '#ff8f6a',
-      text: 'WARNING  WARNING  BOSS APPROACH  WARNING  WARNING',
-    })
 
     const previewState: GameRuntime = {
       ...state,
@@ -305,21 +242,21 @@ export function drawStageIntro(ctx: CanvasRenderingContext2D, state: GameRuntime
       alpha: 0.96,
     })
     drawSurfaceChip(ctx, {
-      x: 486,
+      x: 472,
       y: 96,
-      w: 142,
+      w: 156,
       h: 28,
-      accent: '#ff8f6a',
-      text: '高危目标',
+      accent: stage.accent,
+      text: '目标接入',
       fillAlpha: 0.16,
     })
     drawSurfaceChip(ctx, {
-      x: 1002,
+      x: 980,
       y: 96,
-      w: 112,
+      w: 136,
       h: 28,
       accent: stage.accent,
-      text: 'BOSS',
+      text: '战斗开始',
       fillAlpha: 0.14,
     })
 
@@ -346,12 +283,12 @@ export function drawStageIntro(ctx: CanvasRenderingContext2D, state: GameRuntime
       w: 176,
       h: 28,
       accent: stage.accent,
-      text: '锁定完成',
+      text: '进入交战',
       fillAlpha: 0.14,
     })
     ctx.fillStyle = '#effaff'
     ctx.font = `900 22px ${DISPLAY_FONT}`
-    ctx.fillText('BOSS BATTLE', GAME_WIDTH / 2 + 250, 724)
+    ctx.fillText('TARGET ONLINE', GAME_WIDTH / 2 + 236, 724)
     ctx.fillStyle = 'rgba(232,253,255,0.86)'
     ctx.font = `700 22px ${UI_FONT}`
     ctx.fillText(state.stageIntroText, GAME_WIDTH / 2, 760, 920)
@@ -403,7 +340,7 @@ export function drawGameOver(ctx: CanvasRenderingContext2D, state: GameRuntime) 
     x: 420,
     y: 192,
     w: 760,
-    h: 468,
+    h: 560,
     accent: '#ff8f6a',
     radius: 40,
     alpha: 0.98,

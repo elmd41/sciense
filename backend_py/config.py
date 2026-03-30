@@ -1,11 +1,23 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-WORKSPACE_DIR = Path(__file__).resolve().parent.parent
+
+def _get_base_dir() -> Path:
+    """获取基础目录，兼容 PyInstaller 打包环境"""
+    if getattr(sys, 'frozen', False):
+        # PyInstaller 打包后的环境
+        return Path(sys._MEIPASS)
+    else:
+        # 开发环境
+        return Path(__file__).resolve().parent.parent
+
+
+WORKSPACE_DIR = _get_base_dir()
 ENV_FILE_PATH = WORKSPACE_DIR / '.env'
 
 load_dotenv(ENV_FILE_PATH)
@@ -26,7 +38,8 @@ CORS_ALLOWED_ORIGINS = _split_csv_env(
     'http://localhost:6500,http://127.0.0.1:6500,http://localhost:4173,http://127.0.0.1:4173',
 )
 OUTPUT_DIR = Path(os.getenv('OUTPUT_DIR') or WORKSPACE_DIR / 'output')
-DATABASE_PATH = Path(os.getenv('DATABASE_PATH') or OUTPUT_DIR / 'science_museum.sqlite3')
+DATA_DIR = Path(os.getenv('DATA_DIR') or WORKSPACE_DIR / 'backend_py' / 'data')
+DATABASE_PATH = Path(os.getenv('DATABASE_PATH') or DATA_DIR / 'science_museum.sqlite3')
 TTS_CACHE_DIR = Path(os.getenv('TTS_CACHE_DIR') or OUTPUT_DIR / 'tts-cache')
 TTS_MODEL = os.getenv('ALI_TTS_MODEL') or 'qwen3-tts-flash'
 TTS_API_KEY = os.getenv('ALI_TTS_API_KEY') or API_KEY

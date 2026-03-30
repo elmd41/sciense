@@ -16,7 +16,13 @@ output
 __pycache__/
 *.pyc
 *.sqlite3
+!backend_py/data/*.sqlite3
 *.db
+.venv-py38/
+deploy/build/
+deploy/dist/
+release/
+release-electron/
 
 # Editor directories and files
 .vscode/*
