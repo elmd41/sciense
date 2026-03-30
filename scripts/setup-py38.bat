@@ -30,15 +30,15 @@ if not exist "%PYTHON_EXE%" (
   )
 )
 
-echo [setup-py38] Upgrading pip toolchain...
-"%PYTHON_EXE%" -m pip install --upgrade pip setuptools wheel
+echo [setup-py38] Upgrading pip toolchain (using tsinghua mirror)...
+"%PYTHON_EXE%" -m pip install --upgrade pip setuptools wheel -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn
 if errorlevel 1 (
   echo [ERROR] Failed to upgrade pip/setuptools/wheel
   exit /b 1
 )
 
-echo [setup-py38] Installing requirements.txt...
-"%PYTHON_EXE%" -m pip install -r "%ROOT%\requirements.txt"
+echo [setup-py38] Installing requirements.txt (using tsinghua mirror)...
+"%PYTHON_EXE%" -m pip install -r "%ROOT%\requirements.txt" -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn
 if errorlevel 1 (
   echo [ERROR] Failed to install Python dependencies
   exit /b 1
