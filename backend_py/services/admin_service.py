@@ -10,7 +10,7 @@ from ..db import get_connection, utc_now_iso
 from ..utils.request_payload import normalize_choices
 from ..utils.string_utils import clamp_id, clamp_text
 from .admin_audit_service import get_last_admin_write_at, list_admin_writes
-from .ai_client import client, create_json_completion
+from .ai_client import create_json_completion, has_ai_client
 
 SHARED_QUESTION_STAGE_TAG = 'global'
 SHARED_QUESTION_REWARD_TYPE = 'weapon'
@@ -286,6 +286,21 @@ def seed_default_content() -> None:
                 ],
             )
 
+        # 自愈：若存在音色但没有激活项，自动激活第一条，避免 "No active TTS profile"。
+        active_profile_count = connection.execute(
+            'SELECT COUNT(*) AS count FROM tts_profiles WHERE is_active = 1'
+        ).fetchone()['count']
+        if active_profile_count == 0:
+            first_profile = connection.execute(
+                'SELECT id FROM tts_profiles ORDER BY id ASC LIMIT 1'
+            ).fetchone()
+            if first_profile:
+                connection.execute('UPDATE tts_profiles SET is_active = 0')
+                connection.execute(
+                    'UPDATE tts_profiles SET is_active = 1, updated_at = ? WHERE id = ?',
+                    (now, first_profile['id']),
+                )
+
 
 def import_default_questions() -> Dict[str, Any]:
     inserted = 0
@@ -338,7 +353,7 @@ def import_default_questions() -> Dict[str, Any]:
 
 
 async def generate_questions(payload: Dict[str, Any]) -> Dict[str, Any]:
-    if client is None:
+    if not has_ai_client():
         raise RuntimeError('AI 题目生成功能需要先配置 AI_API_KEY。')
 
     try:
@@ -592,10 +607,30 @@ def get_tts_profile(profile_id: int) -> Optional[Dict[str, Any]]:
 
 
 def get_active_tts_profile() -> Optional[Dict[str, Any]]:
+    now = utc_now_iso()
     with get_connection() as connection:
         row = connection.execute(
             'SELECT * FROM tts_profiles WHERE is_active = 1 ORDER BY id DESC LIMIT 1'
         ).fetchone()
+        if row:
+            return _tts_row_to_dict(row)
+
+        fallback = connection.execute(
+            'SELECT * FROM tts_profiles ORDER BY id ASC LIMIT 1'
+        ).fetchone()
+        if not fallback:
+            return None
+
+        connection.execute('UPDATE tts_profiles SET is_active = 0')
+        connection.execute(
+            'UPDATE tts_profiles SET is_active = 1, updated_at = ? WHERE id = ?',
+            (now, fallback['id']),
+        )
+        row = connection.execute(
+            'SELECT * FROM tts_profiles WHERE id = ?',
+            (fallback['id'],),
+        ).fetchone()
+
     return _tts_row_to_dict(row) if row else None
 
 
@@ -753,6 +788,7 @@ def upsert_tts_generation(record: Dict[str, Any]) -> Dict[str, Any]:
 
 def build_admin_bootstrap() -> Dict[str, Any]:
     from .question_audio_service import build_question_audio_summary, list_question_audio_assets
+    from .runtime_config_service import build_admin_ai_settings
 
     active_profile = get_active_tts_profile()
     questions = list_questions()
@@ -770,4 +806,5 @@ def build_admin_bootstrap() -> Dict[str, Any]:
         'voicePresets': VOICE_PRESETS,
         'lastAdminWriteAt': get_last_admin_write_at(),
         'recentAdminWrites': list_admin_writes(),
+        'aiSettings': build_admin_ai_settings(),
     }

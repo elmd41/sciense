@@ -7,8 +7,10 @@ import {
   generateAiQuestions,
   getAdminBootstrap,
   getStoredAdminKey,
+  getUsageStats,
   importDefaultQuestions,
   rotateAdminKey,
+  saveAiApiSettings,
   saveQuestion,
   saveTtsProfile,
   setStoredAdminKey,
@@ -35,6 +37,11 @@ type AdminKeyChangeDraft = {
   currentKey: string
   newKey: string
   confirmKey: string
+}
+type ApiSettingsDraft = {
+  aiApiKey: string
+  ttsApiKey: string
+  useAiForTts: boolean
 }
 
 const EDITOR_CHOICE_IDS = ['option-a', 'option-b', 'option-c'] as const
@@ -71,6 +78,7 @@ const emptyQuestionDraft = (): QuestionDraft => ({ code: '', topic: '', prompt: 
 const emptyProfileDraft = (): TtsProfileDraft => ({ name: buildProfileInternalName({ voice: 'Cherry', model: 'qwen3-tts-flash', languageType: 'Chinese' }), provider: 'dashscope', model: 'qwen3-tts-flash', voice: 'Cherry', languageType: 'Chinese', instructions: '', promptOptimize: false, outputFormat: 'wav', isActive: false })
 const emptyGeneratorDraft = (): QuestionGeneratorDraft => ({ count: 3, topicHint: '' })
 const emptyAdminKeyChangeDraft = (): AdminKeyChangeDraft => ({ currentKey: '', newKey: '', confirmKey: '' })
+const emptyApiSettingsDraft = (): ApiSettingsDraft => ({ aiApiKey: '', ttsApiKey: '', useAiForTts: true })
 
 function buildQuestionDraft(question: QuestionBankItem | null): QuestionDraft {
   if (!question) return emptyQuestionDraft()
@@ -78,7 +86,7 @@ function buildQuestionDraft(question: QuestionBankItem | null): QuestionDraft {
 }
 
 function formatAuditAction(actionType: string) {
-  const labels: Record<string, string> = { create_question: '新建题目', update_question: '保存题目', delete_question: '删除题目', import_default_questions: '补默认题库', generate_questions: 'AI 入库', create_tts_profile: '新建音色', update_tts_profile: '保存音色', activate_tts_profile: '启用音色', preview_tts: '试听语音', sync_question_audio_batch: '批量补齐讲解', sync_question_audio_single: '单题重生成', update_admin_key: '修改管理密钥' }
+  const labels: Record<string, string> = { create_question: '新建题目', update_question: '保存题目', delete_question: '删除题目', import_default_questions: '补默认题库', generate_questions: 'AI 入库', create_tts_profile: '新建音色', update_tts_profile: '保存音色', activate_tts_profile: '启用音色', preview_tts: '试听语音', sync_question_audio_batch: '批量补齐讲解', sync_question_audio_single: '单题重生成', update_admin_key: '修改管理密钥', update_ai_settings: '更新 AI Key' }
   return labels[actionType] ?? actionType
 }
 
@@ -103,6 +111,8 @@ export function AdminApp() {
   const [previewRecord, setPreviewRecord] = useState<TtsGenerationRecord | null>(null)
   const [showAdminKeyDialog, setShowAdminKeyDialog] = useState(false)
   const [adminKeyChangeDraft, setAdminKeyChangeDraft] = useState<AdminKeyChangeDraft>(emptyAdminKeyChangeDraft())
+  const [apiSettingsDraft, setApiSettingsDraft] = useState<ApiSettingsDraft>(emptyApiSettingsDraft())
+  const [totalQuestionsServed, setTotalQuestionsServed] = useState(0)
 
   async function loadAdmin(preferredQuestionId?: number | 'new', preferredProfileId?: number | 'new') {
     if (!getStoredAdminKey()) {
@@ -115,6 +125,16 @@ export function AdminApp() {
     try {
       const data = await getAdminBootstrap()
       setBootstrap(data)
+
+      // 尝试获取统计数据，失败不影响主流程
+      try {
+        const stats = await getUsageStats()
+        setTotalQuestionsServed(stats.totalQuestionsServed)
+      } catch {
+        // 统计数据获取失败，保持当前值或显示0
+        console.warn('Failed to load usage stats')
+      }
+
       const nextQuestionId = preferredQuestionId === undefined ? data.questions[0]?.id ?? 'new' : preferredQuestionId
       const nextProfileId = preferredProfileId === undefined ? data.activeTtsProfile?.id ?? data.ttsProfiles[0]?.id ?? 'new' : preferredProfileId
       setSelectedQuestionId(nextQuestionId)
@@ -122,6 +142,12 @@ export function AdminApp() {
       setQuestionDraft(buildQuestionDraft(nextQuestionId === 'new' ? null : data.questions.find((item) => item.id === nextQuestionId) ?? null))
       const selectedProfile = nextProfileId === 'new' ? null : data.ttsProfiles.find((item) => item.id === nextProfileId) ?? null
       setProfileDraft(selectedProfile ? { name: selectedProfile.name, provider: selectedProfile.provider, model: selectedProfile.model, voice: selectedProfile.voice, languageType: selectedProfile.languageType, instructions: selectedProfile.instructions, promptOptimize: selectedProfile.promptOptimize, outputFormat: selectedProfile.outputFormat, isActive: selectedProfile.isActive } : emptyProfileDraft())
+      setApiSettingsDraft((prev) => ({
+        ...prev,
+        aiApiKey: '',
+        ttsApiKey: '',
+        useAiForTts: data.aiSettings?.useAiForTts ?? true,
+      }))
       setMessage('已同步最新状态。')
     } catch (error) {
       setBootstrap(null)
@@ -167,12 +193,36 @@ export function AdminApp() {
     setProfileDraft(profile ? { name: profile.name, provider: profile.provider, model: profile.model, voice: profile.voice, languageType: profile.languageType, instructions: profile.instructions, promptOptimize: profile.promptOptimize, outputFormat: profile.outputFormat, isActive: profile.isActive } : emptyProfileDraft())
   }
 
-  function handleUnlockAdmin() {
+  async function handleUnlockAdmin() {
     const nextKey = adminKeyDraft.trim()
     if (!nextKey) return setMessage('请输入管理密钥。')
-    setStoredAdminKey(nextKey)
-    setAdminUnlocked(true)
-    setMessage('正在使用新密钥解锁。')
+
+    setLoading(true)
+    setMessage('正在验证管理密钥…')
+
+    try {
+      // 先保存密钥，尝试调用需要认证的接口验证
+      setStoredAdminKey(nextKey)
+      await getAdminBootstrap()
+
+      // 验证成功，设置为已解锁
+      setAdminUnlocked(true)
+      setMessage('管理密钥验证成功。')
+    } catch (error) {
+      // 验证失败，清空密钥
+      setStoredAdminKey('')
+      setAdminUnlocked(false)
+
+      if (error instanceof ApiError && error.status === 401) {
+        setMessage('管理密钥无效，请重新输入。')
+      } else if (error instanceof ApiError && error.status === 503) {
+        setMessage('后端未配置 ADMIN_API_KEY。')
+      } else {
+        setMessage(`验证失败：${error instanceof Error ? error.message : '未知错误'}`)
+      }
+    } finally {
+      setLoading(false)
+    }
   }
 
   function handleResetAdminKey() {
@@ -335,7 +385,25 @@ export function AdminApp() {
     }
   }
 
+  async function handleSaveAiSettings() {
+    setSaving(true)
+    try {
+      await saveAiApiSettings({
+        aiApiKey: apiSettingsDraft.aiApiKey,
+        ttsApiKey: apiSettingsDraft.ttsApiKey,
+        useAiForTts: apiSettingsDraft.useAiForTts,
+      })
+      setMessage('AI Key 配置已保存。')
+      await loadAdmin(selectedQuestionId, selectedProfileId)
+    } catch (error) {
+      setMessage(`保存 AI Key 失败：${error instanceof Error ? error.message : '未知错误'}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const audioSummary = bootstrap?.audioGenerationSummary
+  const aiSettings = bootstrap?.aiSettings
   const recentWrites = bootstrap?.recentAdminWrites ?? []
   const recentGenerations = (bootstrap?.ttsGenerations ?? []).slice(0, 6)
   const supportsPromptOptimization = profileDraft.model.startsWith('qwen3-tts-instruct')
@@ -373,8 +441,8 @@ export function AdminApp() {
                 <input className={styles.input} type="password" value={adminKeyDraft} onChange={(event) => setAdminKeyDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') handleUnlockAdmin() }} />
               </label>
               <div className={styles.rowWrap}>
-                <button type="button" className={styles.primaryButton} onClick={handleUnlockAdmin}>解锁</button>
-                <button type="button" className={styles.ghostButton} onClick={handleResetAdminKey}>清空</button>
+                <button type="button" className={styles.primaryButton} disabled={loading} onClick={() => void handleUnlockAdmin()}>解锁</button>
+                <button type="button" className={styles.ghostButton} disabled={loading} onClick={handleResetAdminKey}>清空</button>
               </div>
             </section>
           </div>
@@ -397,6 +465,7 @@ export function AdminApp() {
           <button type="button" className={styles.ghostButton} onClick={() => void loadAdmin(selectedQuestionId, selectedProfileId)}>刷新</button>
         </div>
         <div className={styles.stats}>
+          <div className={styles.statCard}><div className={styles.statLabel}>累计出题</div><div className={styles.statValue}>{totalQuestionsServed}</div></div>
           <div className={styles.statCard}><div className={styles.statLabel}>启用题目</div><div className={styles.statValue}>{bootstrap?.activeQuestionCount ?? 0}</div></div>
           <div className={styles.statCard}><div className={styles.statLabel}>当前音色</div><div className={styles.statValue}>{bootstrap?.activeTtsProfile?.voice ?? '未启用'}</div></div>
         </div>
@@ -620,6 +689,67 @@ export function AdminApp() {
 
             {activeTab === 'voice' ? (
               <>
+                <section className={styles.panel}>
+                  <div className={styles.panelTitleRow}>
+                    <h3 className={styles.panelTitle}>API Key 配置（千问）</h3>
+                    <span className={styles.badgeSoft}>
+                      {aiSettings?.configured ? 'AI 已配置' : 'AI 未配置'}
+                    </span>
+                  </div>
+                  <div className={styles.formGrid}>
+                    <label className={styles.fieldWide}>
+                      <span className={styles.label}>AI API Key</span>
+                      <input
+                        className={styles.input}
+                        type="password"
+                        value={apiSettingsDraft.aiApiKey}
+                        onChange={(event) => setApiSettingsDraft({ ...apiSettingsDraft, aiApiKey: event.target.value })}
+                        placeholder={aiSettings?.aiApiKeyMasked ? `已配置：${aiSettings.aiApiKeyMasked}` : '请输入 AI API Key'}
+                      />
+                      <span className={styles.fieldHint}>
+                        留空表示保持当前 Key 不变。
+                      </span>
+                    </label>
+                    <label className={styles.field}>
+                      <span className={styles.label}>TTS Key 来源</span>
+                      <select
+                        className={styles.select}
+                        value={apiSettingsDraft.useAiForTts ? 'reuse' : 'separate'}
+                        onChange={(event) => setApiSettingsDraft({
+                          ...apiSettingsDraft,
+                          useAiForTts: event.target.value === 'reuse',
+                        })}
+                      >
+                        <option value="reuse">复用 AI Key</option>
+                        <option value="separate">单独填写 TTS Key</option>
+                      </select>
+                    </label>
+                    {!apiSettingsDraft.useAiForTts ? (
+                      <label className={styles.fieldWide}>
+                        <span className={styles.label}>独立 TTS API Key</span>
+                        <input
+                          className={styles.input}
+                          type="password"
+                          value={apiSettingsDraft.ttsApiKey}
+                          onChange={(event) => setApiSettingsDraft({ ...apiSettingsDraft, ttsApiKey: event.target.value })}
+                          placeholder={aiSettings?.ttsApiKeyMasked ? `已配置：${aiSettings.ttsApiKeyMasked}` : '请输入 TTS API Key'}
+                        />
+                        <span className={styles.fieldHint}>
+                          仅当你希望 TTS 使用另一套 Key 时填写。
+                        </span>
+                      </label>
+                    ) : null}
+                  </div>
+                  <div className={styles.rowWrap}>
+                    <button type="button" className={styles.primaryButton} disabled={saving} onClick={() => void handleSaveAiSettings()}>
+                      保存 API Key
+                    </button>
+                    <span className={styles.fieldHint}>
+                      当前模型：{aiSettings?.model ?? '未知'} / 提供方：{aiSettings?.provider ?? '未知'}
+                    </span>
+                  </div>
+                </section>
+
                 <section className={styles.panel}>
                   <div className={styles.panelTitleRow}>
                     <h3 className={styles.panelTitle}>{activeProfile ? `编辑音色 #${activeProfile.id}` : '新建音色'}</h3>

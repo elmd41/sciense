@@ -1,3 +1,4 @@
+import { playSound } from '../lib/audio'
 import { pushAimedBossBullet, pushColumnHazard } from './bossAttackPrimitives'
 import {
   GAME_HEIGHT,
@@ -402,6 +403,7 @@ function applyDamageToStageEnemy(
     state.stageXp += 1
     state.score += 10 + state.stageIndex * 4
     state.session.score = state.score
+    playSound('enemy-explode')
     result.triggeredQuestion = maybeQueueQuestionFromXp(state)
   }
 

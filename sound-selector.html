@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>游戏音效选择器</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: #e0e0e0;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            text-align: center;
+            margin-bottom: 10px;
+            color: #00d4ff;
+            font-size: 2.5em;
+            text-shadow: 0 0 20px rgba(0, 212, 255, 0.5);
+        }
+        
+        .instructions {
+            background: rgba(255, 255, 255, 0.05);
+            border-left: 4px solid #00d4ff;
+            padding: 15px 20px;
+            margin-bottom: 30px;
+            border-radius: 5px;
+        }
+        
+        .instructions h3 {
+            color: #00d4ff;
+            margin-bottom: 10px;
+        }
+        
+        .instructions ol {
+            margin-left: 20px;
+        }
+        
+        .instructions li {
+            margin: 8px 0;
+            line-height: 1.6;
+        }
+        
+        .category {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.3s;
+        }
+        
+        .category:hover {
+            border-color: rgba(0, 212, 255, 0.3);
+            box-shadow: 0 5px 20px rgba(0, 212, 255, 0.1);
+        }
+        
+        .category-header {
+            display: flex;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+        
+        .category-icon {
+            font-size: 2em;
+            margin-right: 15px;
+        }
+        
+        .category-title {
+            flex: 1;
+        }
+        
+        .category-title h2 {
+            color: #fff;
+            margin-bottom: 5px;
+        }
+        
+        .category-title p {
+            color: #888;
+            font-size: 0.9em;
+        }
+        
+        .candidates {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 15px;
+        }
+        
+        .sound-item {
+            background: rgba(255, 255, 255, 0.05);
+            border: 2px solid transparent;
+            border-radius: 8px;
+            padding: 15px;
+            cursor: pointer;
+            transition: all 0.3s;
+            position: relative;
+        }
+        
+        .sound-item:hover {
+            background: rgba(255, 255, 255, 0.1);
+            transform: translateY(-2px);
+        }
+        
+        .sound-item.selected {
+            border-color: #00d4ff;
+            background: rgba(0, 212, 255, 0.1);
+        }
+        
+        .sound-item.selected::before {
+            content: '✓';
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            color: #00d4ff;
+            font-size: 1.5em;
+            font-weight: bold;
+        }
+        
+        .sound-name {
+            font-weight: bold;
+            color: #fff;
+            margin-bottom: 8px;
+            font-size: 1em;
+        }
+        
+        .sound-source {
+            color: #888;
+            font-size: 0.85em;
+            margin-bottom: 10px;
+        }
+        
+        .sound-link {
+            display: inline-block;
+            background: #00d4ff;
+            color: #1a1a2e;
+            padding: 8px 16px;
+            border-radius: 5px;
+            text-decoration: none;
+            font-weight: bold;
+            font-size: 0.85em;
+            transition: all 0.3s;
+        }
+        
+        .sound-link:hover {
+            background: #00b8e6;
+            transform: scale(1.05);
+        }
+        
+        .actions {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            display: flex;
+            gap: 10px;
+            z-index: 100;
+        }
+        
+        .btn {
+            background: #00d4ff;
+            color: #1a1a2e;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 8px;
+            font-size: 1em;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+            box-shadow: 0 5px 15px rgba(0, 212, 255, 0.3);
+        }
+        
+        .btn:hover {
+            background: #00b8e6;
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0, 212, 255, 0.4);
+        }
+        
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+        
+        .selection-summary {
+            background: rgba(0, 212, 255, 0.1);
+            border: 1px solid rgba(0, 212, 255, 0.3);
+            border-radius: 8px;
+            padding: 20px;
+            margin-top: 30px;
+            display: none;
+        }
+        
+        .selection-summary.show {
+            display: block;
+        }
+        
+        .selection-summary h3 {
+            color: #00d4ff;
+            margin-bottom: 15px;
+        }
+        
+        .selection-list {
+            list-style: none;
+        }
+        
+        .selection-list li {
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            margin-bottom: 8px;
+            border-radius: 5px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .download-list {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 8px;
+            padding: 20px;
+            margin-top: 20px;
+        }
+        
+        .download-list h3 {
+            color: #00d4ff;
+            margin-bottom: 15px;
+        }
+        
+        .download-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px;
+            background: rgba(255, 255, 255, 0.05);
+            margin-bottom: 8px;
+            border-radius: 5px;
+            border-left: 3px solid #00d4ff;
+        }
+        
+        .status {
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 0.85em;
+            font-weight: bold;
+        }
+        
+        .status.pending {
+            background: rgba(255, 193, 7, 0.2);
+            color: #ffc107;
+        }
+        
+        .status.downloaded {
+            background: rgba(76, 175, 80, 0.2);
+            color: #4caf50;
+        }
+        
+        .note {
+            background: rgba(255, 193, 7, 0.1);
+            border-left: 4px solid #ffc107;
+            padding: 12px 16px;
+            margin-top: 15px;
+            border-radius: 5px;
+            font-size: 0.9em;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎮 游戏音效选择器</h1>
+        
+        <div class="instructions">
+            <h3>📋 使用说明</h3>
+            <ol>
+                <li>浏览每个音效类别的候选音效</li>
+                <li>点击"试听/下载"链接在Pixabay网站上试听音效</li>
+                <li>为每个类别选择最满意的音效（点击卡片选中）</li>
+                <li>点击"查看选择结果"按钮查看最终选择</li>
+                <li>按照提示下载所有选中的音效文件</li>
+            </ol>
+        </div>
+        
+        <!-- BGM -->
+        <div class="category">
+            <div class="category-header">
+                <div class="category-icon">🎵</div>
+                <div class="category-title">
+                    <h2>背景音乐 (BGM)</h2>
+                    <p>游戏主界面背景音乐，需要循环播放，建议时长1-3分钟</p>
+                </div>
+            </div>
+            <div class="candidates">
+                <div class="sound-item" data-category="bgm" data-name="Game Music" data-url="https://pixabay.com/music/electronic-game-game-music-508018/">
+                    <div class="sound-name">Game - Game Music</div>
+                    <div class="sound-source">来源: Pixabay | 电子风格</div>
+                    <a href="https://pixabay.com/music/electronic-game-game-music-508018/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="bgm" data-name="Upbeat RPG Battle" data-url="https://pixabay.com/music/video-games-upbeat-rpg-battle-460971/">
+                    <div class="sound-name">Upbeat RPG Battle</div>
+                    <div class="sound-source">来源: Pixabay | 激昂战斗风格</div>
+                    <a href="https://pixabay.com/music/video-games-upbeat-rpg-battle-460971/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="bgm" data-name="Retro Arcade" data-url="https://pixabay.com/music/upbeat-retro-arcade-game-music-509489/">
+                    <div class="sound-name">Retro Arcade Game Music</div>
+                    <div class="sound-source">来源: Pixabay | 复古街机风格</div>
+                    <a href="https://pixabay.com/music/upbeat-retro-arcade-game-music-509489/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="bgm" data-name="Fun Game" data-url="https://pixabay.com/music/upbeat-fun-game-upbeat-happy-video-game-music-249646/">
+                    <div class="sound-name">Fun Game - Upbeat Happy</div>
+                    <div class="sound-source">来源: Pixabay | 欢快风格</div>
+                    <a href="https://pixabay.com/music/upbeat-fun-game-upbeat-happy-video-game-music-249646/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="bgm" data-name="8bit Game" data-url="https://pixabay.com/music/video-games-8bit-video-game-music-289970/">
+                    <div class="sound-name">8bit Video Game Music</div>
+                    <div class="sound-source">来源: Pixabay | 8位像素风格</div>
+                    <a href="https://pixabay.com/music/video-games-8bit-video-game-music-289970/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="bgm" data-name="Mobile Casual" data-url="https://pixabay.com/music/upbeat-mobile-casual-video-game-music-158301/">
+                    <div class="sound-name">Mobile Casual Video Game</div>
+                    <div class="sound-source">来源: Pixabay | 休闲手游风格</div>
+                    <a href="https://pixabay.com/music/upbeat-mobile-casual-video-game-music-158301/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 敌人爆炸 -->
+        <div class="category">
+            <div class="category-header">
+                <div class="category-icon">💥</div>
+                <div class="category-title">
+                    <h2>敌人爆炸 (Enemy Explode)</h2>
+                    <p>小型敌机被击败时的爆炸音效，需要短促有力</p>
+                </div>
+            </div>
+            <div class="candidates">
+                <div class="sound-item" data-category="enemy-explode" data-name="Animated Cartoon Explosion" data-url="https://pixabay.com/sound-effects/film-special-effects-animated-cartoon-explosion-impact-352744/">
+                    <div class="sound-name">Animated Cartoon Explosion Impact</div>
+                    <div class="sound-source">来源: Pixabay | 卡通爆炸</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-animated-cartoon-explosion-impact-352744/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="enemy-explode" data-name="Explosion FX" data-url="https://pixabay.com/sound-effects/film-special-effects-explosion-fx-343683/">
+                    <div class="sound-name">Explosion FX</div>
+                    <div class="sound-source">来源: Pixabay | 标准爆炸</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-explosion-fx-343683/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="enemy-explode" data-name="Medium Explosion" data-url="https://pixabay.com/sound-effects/film-special-effects-medium-explosion-40472/">
+                    <div class="sound-name">Medium Explosion</div>
+                    <div class="sound-source">来源: Pixabay | 中等爆炸</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-medium-explosion-40472/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="enemy-explode" data-name="Explosion Sound Effect" data-url="https://pixabay.com/sound-effects/film-special-effects-explosion-sound-effect-425455/">
+                    <div class="sound-name">Explosion Sound Effect</div>
+                    <div class="sound-source">来源: Pixabay | 普通爆炸</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-explosion-sound-effect-425455/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="enemy-explode" data-name="Explosion SFX" data-url="https://pixabay.com/sound-effects/film-special-effects-explosion-sfx-405455/">
+                    <div class="sound-name">Explosion SFX</div>
+                    <div class="sound-source">来源: Pixabay | 简洁爆炸</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-explosion-sfx-405455/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 激光僚机 -->
+        <div class="category">
+            <div class="category-header">
+                <div class="category-icon">⚡</div>
+                <div class="category-title">
+                    <h2>激光僚机 (Wingman Beam)</h2>
+                    <p>激光射击音效，需要科技感和穿透力</p>
+                </div>
+            </div>
+            <div class="candidates">
+                <div class="sound-item" data-category="wingman-beam" data-name="laser-shoot" data-url="https://pixabay.com/sound-effects/film-special-effects-laser-shoot-38126/">
+                    <div class="sound-name">Laser Shoot</div>
+                    <div class="sound-source">来源: Pixabay | 激光射击</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-laser-shoot-38126/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="wingman-beam" data-name="Retro laser" data-url="https://pixabay.com/sound-effects/film-special-effects-retro-laser-1-236669/">
+                    <div class="sound-name">Retro Laser 1</div>
+                    <div class="sound-source">来源: Pixabay | 复古激光</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-retro-laser-1-236669/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="wingman-beam" data-name="Sci-Fi Pulse" data-url="https://pixabay.com/sound-effects/film-special-effects-sci-fi-weapon-shoot-firing-pulse-tm-01-233821/">
+                    <div class="sound-name">Sci-Fi Weapon - Pulse TM 01</div>
+                    <div class="sound-source">来源: Pixabay | 科幻脉冲</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-sci-fi-weapon-shoot-firing-pulse-tm-01-233821/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="wingman-beam" data-name="Sci-Fi Plasma" data-url="https://pixabay.com/sound-effects/film-special-effects-sci-fi-weapon-shoot-firing-plasma-pp-01-233828/">
+                    <div class="sound-name">Sci-Fi Weapon - Plasma PP 01</div>
+                    <div class="sound-source">来源: Pixabay | 科幻等离子</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-sci-fi-weapon-shoot-firing-plasma-pp-01-233828/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 导弹发射 -->
+        <div class="category">
+            <div class="category-header">
+                <div class="category-icon">🚀</div>
+                <div class="category-title">
+                    <h2>导弹发射 (Missile Launch)</h2>
+                    <p>导弹发射音效，需要有推进感和爆发力</p>
+                </div>
+            </div>
+            <div class="candidates">
+                <div class="sound-item" data-category="missile-launch" data-name="Rocket Launcher" data-url="https://pixabay.com/sound-effects/film-special-effects-rocket-launcher-307512/">
+                    <div class="sound-name">Rocket Launcher</div>
+                    <div class="sound-source">来源: Pixabay | 火箭发射器 (1秒)</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-rocket-launcher-307512/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="missile-launch" data-name="Missile" data-url="https://pixabay.com/sound-effects/film-special-effects-missile-45075/">
+                    <div class="sound-name">Missile</div>
+                    <div class="sound-source">来源: Pixabay | 导弹 (4秒)</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-missile-45075/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="missile-launch" data-name="Launching Missile" data-url="https://pixabay.com/sound-effects/film-special-effects-launching-missile-313226/">
+                    <div class="sound-name">Launching Missile</div>
+                    <div class="sound-source">来源: Pixabay | 发射导弹 (2秒)</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-launching-missile-313226/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="missile-launch" data-name="heavy missile launch" data-url="https://pixabay.com/sound-effects/film-special-effects-heavy-missile-launch-213841/">
+                    <div class="sound-name">Heavy Missile Launch</div>
+                    <div class="sound-source">来源: Pixabay | 重型导弹 (2秒)</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-heavy-missile-launch-213841/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="missile-launch" data-name="Launch" data-url="https://pixabay.com/sound-effects/film-special-effects-launch-85216/">
+                    <div class="sound-name">Launch</div>
+                    <div class="sound-source">来源: Pixabay | 发射 (4秒)</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-launch-85216/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Boss被击败 -->
+        <div class="category">
+            <div class="category-header">
+                <div class="category-icon">👑</div>
+                <div class="category-title">
+                    <h2>Boss被击败 (Boss Defeat)</h2>
+                    <p>Boss战胜利音效，需要震撼和成就感</p>
+                </div>
+            </div>
+            <div class="candidates">
+                <div class="sound-item" data-category="boss-defeat" data-name="Epic Cinematic Explosion" data-url="https://pixabay.com/sound-effects/epic-cinematic-explosion-454857/">
+                    <div class="sound-name">Epic Cinematic Explosion</div>
+                    <div class="sound-source">来源: Pixabay | 史诗爆炸</div>
+                    <a href="https://pixabay.com/sound-effects/epic-cinematic-explosion-454857/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="boss-defeat" data-name="Massive Explosion" data-url="https://pixabay.com/sound-effects/film-special-effects-massive-explosion-2-397983/">
+                    <div class="sound-name">Massive Explosion - 2</div>
+                    <div class="sound-source">来源: Pixabay | 巨大爆炸</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-massive-explosion-2-397983/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="boss-defeat" data-name="MISSION SUCCESS" data-url="https://pixabay.com/sound-effects/film-special-effects-mission-success-41211/">
+                    <div class="sound-name">MISSION SUCCESS!</div>
+                    <div class="sound-source">来源: Pixabay | 任务成功</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-mission-success-41211/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="boss-defeat" data-name="Success Fanfare Trumpets" data-url="https://pixabay.com/sound-effects/film-special-effects-success-fanfare-trumpets-6185/">
+                    <div class="sound-name">Success Fanfare Trumpets</div>
+                    <div class="sound-source">来源: Pixabay | 胜利号角</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-success-fanfare-trumpets-6185/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="boss-defeat" data-name="Great Success" data-url="https://pixabay.com/sound-effects/film-special-effects-great-success-384935/">
+                    <div class="sound-name">Great Success</div>
+                    <div class="sound-source">来源: Pixabay | 巨大成功</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-great-success-384935/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 答题正确 -->
+        <div class="category">
+            <div class="category-header">
+                <div class="category-icon">✅</div>
+                <div class="category-title">
+                    <h2>答题正确 (Correct Answer)</h2>
+                    <p>答对题目时的音效，需要积极正面的反馈感</p>
+                </div>
+            </div>
+            <div class="candidates">
+                <div class="sound-item" data-category="correct" data-name="Success Videogame SFX" data-url="https://pixabay.com/sound-effects/success-videogame-sfx-423626/">
+                    <div class="sound-name">Success Videogame SFX</div>
+                    <div class="sound-source">来源: Pixabay | 游戏成功音效</div>
+                    <a href="https://pixabay.com/sound-effects/success-videogame-sfx-423626/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="correct" data-name="Success 1" data-url="https://pixabay.com/sound-effects/film-special-effects-success-1-6297/">
+                    <div class="sound-name">Success 1</div>
+                    <div class="sound-source">来源: Pixabay | 成功音效</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-success-1-6297/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="correct" data-name="Short Success Sound" data-url="https://pixabay.com/sound-effects/film-special-effects-short-success-sound-glockenspiel-treasure-video-game-6346/">
+                    <div class="sound-name">Short Success Sound Glockenspiel</div>
+                    <div class="sound-source">来源: Pixabay | 钟琴成功音</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-short-success-sound-glockenspiel-treasure-video-game-6346/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="correct" data-name="GoodResult" data-url="https://pixabay.com/sound-effects/film-special-effects-goodresult-82807/">
+                    <div class="sound-name">GoodResult</div>
+                    <div class="sound-source">来源: Pixabay | 好结果</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-goodresult-82807/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="correct" data-name="winning" data-url="https://pixabay.com/sound-effects/film-special-effects-winning-82808/">
+                    <div class="sound-name">Winning</div>
+                    <div class="sound-source">来源: Pixabay | 获胜</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-winning-82808/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 答题错误 -->
+        <div class="category">
+            <div class="category-header">
+                <div class="category-icon">❌</div>
+                <div class="category-title">
+                    <h2>答题错误 (Wrong Answer)</h2>
+                    <p>答错题目时的音效，需要温和的提示感</p>
+                </div>
+            </div>
+            <div class="candidates">
+                <div class="sound-item" data-category="wrong" data-name="Wrong Answer" data-url="https://pixabay.com/sound-effects/film-special-effects-wrong-answer-129254/">
+                    <div class="sound-name">Wrong Answer</div>
+                    <div class="sound-source">来源: Pixabay | 答错</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-wrong-answer-129254/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="wrong" data-name="Wrong Buzzer" data-url="https://pixabay.com/sound-effects/film-special-effects-wrong-buzzer-6268/">
+                    <div class="sound-name">Wrong Buzzer</div>
+                    <div class="sound-source">来源: Pixabay | 错误蜂鸣</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-wrong-buzzer-6268/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="wrong" data-name="Error Mistake" data-url="https://pixabay.com/sound-effects/film-special-effects-error-mistake-sound-effect-incorrect-answer-437420/">
+                    <div class="sound-name">Error / Mistake Sound Effect</div>
+                    <div class="sound-source">来源: Pixabay | 错误音效</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-error-mistake-sound-effect-incorrect-answer-437420/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="wrong" data-name="Incorrect buzzer" data-url="https://pixabay.com/sound-effects/film-special-effects-incorrect-buzzer-sound-147336/">
+                    <div class="sound-name">Incorrect Buzzer Sound</div>
+                    <div class="sound-source">来源: Pixabay | 错误蜂鸣声</div>
+                    <a href="https://pixabay.com/sound-effects/film-special-effects-incorrect-buzzer-sound-147336/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+                <div class="sound-item" data-category="wrong" data-name="Fail Jingle" data-url="https://pixabay.com/sound-effects/musical-fail-jingle-stereo-mix-88784/">
+                    <div class="sound-name">Fail Jingle</div>
+                    <div class="sound-source">来源: Pixabay | 失败音效</div>
+                    <a href="https://pixabay.com/sound-effects/musical-fail-jingle-stereo-mix-88784/" target="_blank" class="sound-link">试听/下载</a>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 选择摘要 -->
+        <div class="selection-summary" id="selectionSummary">
+            <h3>✨ 已选择的音效</h3>
+            <ul class="selection-list" id="selectionList"></ul>
+        </div>
+        
+        <!-- 下载清单 -->
+        <div class="download-list">
+            <h3>📥 下载清单</h3>
+            <div class="note">
+                <strong>重要提示：</strong>请按照以下步骤操作：
+                <ol style="margin-top: 8px; margin-left: 20px;">
+                    <li>为每个类别选择最满意的音效（点击卡片选中）</li>
+                    <li>点击"试听/下载"链接进入Pixabay页面</li>
+                    <li>在Pixabay页面点击绿色"Download"按钮下载音频文件</li>
+                    <li>将下载的文件重命名并放入 <code style="background: rgba(0,212,255,0.2); padding: 2px 6px; border-radius: 3px;">public/sounds/</code> 目录</li>
+                    <li>文件命名规则：<code style="background: rgba(0,212,255,0.2); padding: 2px 6px; border-radius: 3px;">bgm.mp3</code>, <code style="background: rgba(0,212,255,0.2); padding: 2px 6px; border-radius: 3px;">enemy-explode.mp3</code>, <code style="background: rgba(0,212,255,0.2); padding: 2px 6px; border-radius: 3px;">wingman-beam.mp3</code>, 等</li>
+                </ol>
+            </div>
+        </div>
+    </div>
+    
+    <div class="actions">
+        <button class="btn btn-secondary" onclick="resetSelections()">重置选择</button>
+        <button class="btn" onclick="showSelectionSummary()">查看选择结果</button>
+    </div>
+    
+    <script>
+        // 存储选择
+        const selections = {
+            'bgm': null,
+            'enemy-explode': null,
+            'wingman-beam': null,
+            'missile-launch': null,
+            'boss-defeat': null,
+            'correct': null,
+            'wrong': null
+        };
+        
+        // 类别中文名映射
+        const categoryNames = {
+            'bgm': '背景音乐',
+            'enemy-explode': '敌人爆炸',
+            'wingman-beam': '激光僚机',
+            'missile-launch': '导弹发射',
+            'boss-defeat': 'Boss被击败',
+            'correct': '答题正确',
+            'wrong': '答题错误'
+        };
+        
+        // 文件名映射
+        const fileNames = {
+            'bgm': 'bgm.mp3',
+            'enemy-explode': 'enemy-explode.mp3',
+            'wingman-beam': 'wingman-beam.mp3',
+            'missile-launch': 'missile-launch.mp3',
+            'boss-defeat': 'boss-defeat.mp3',
+            'correct': 'correct.mp3',
+            'wrong': 'wrong.mp3'
+        };
+        
+        // 绑定点击事件
+        document.querySelectorAll('.sound-item').forEach(item => {
+            item.addEventListener('click', function(e) {
+                // 如果点击的是链接，不触发选择
+                if (e.target.classList.contains('sound-link')) {
+                    return;
+                }
+                
+                const category = this.dataset.category;
+                const name = this.dataset.name;
+                const url = this.dataset.url;
+                
+                // 移除同类别的其他选中状态
+                document.querySelectorAll(`.sound-item[data-category="${category}"]`).forEach(i => {
+                    i.classList.remove('selected');
+                });
+                
+                // 添加选中状态
+                this.classList.add('selected');
+                
+                // 保存选择
+                selections[category] = {
+                    name: name,
+                    url: url
+                };
+            });
+        });
+        
+        // 显示选择摘要
+        function showSelectionSummary() {
+            const summary = document.getElementById('selectionSummary');
+            const list = document.getElementById('selectionList');
+            
+            // 统计已选择的数量
+            const selectedCount = Object.values(selections).filter(s => s !== null).length;
+            
+            if (selectedCount === 0) {
+                alert('请先选择音效！');
+                return;
+            }
+            
+            // 生成列表
+            list.innerHTML = '';
+            for (const [category, data] of Object.entries(selections)) {
+                const li = document.createElement('li');
+                if (data) {
+                    li.innerHTML = `
+                        <span><strong>${categoryNames[category]}</strong>: ${data.name}</span>
+                        <a href="${data.url}" target="_blank" style="color: #00d4ff;">试听/下载</a>
+                    `;
+                } else {
+                    li.innerHTML = `
+                        <span><strong>${categoryNames[category]}</strong>: <span style="color: #888;">未选择</span></span>
+                    `;
+                }
+                list.appendChild(li);
+            }
+            
+            summary.classList.add('show');
+            
+            // 滚动到摘要
+            summary.scrollIntoView({ behavior: 'smooth' });
+        }
+        
+        // 重置选择
+        function resetSelections() {
+            if (!confirm('确定要重置所有选择吗？')) {
+                return;
+            }
+            
+            // 清除所有选中状态
+            document.querySelectorAll('.sound-item.selected').forEach(item => {
+                item.classList.remove('selected');
+            });
+            
+            // 清空选择
+            for (const key in selections) {
+                selections[key] = null;
+            }
+            
+            // 隐藏摘要
+            document.getElementById('selectionSummary').classList.remove('show');
+        }
+        
+        // 页面加载时恢复选择（从localStorage）
+        window.addEventListener('load', () => {
+            const saved = localStorage.getItem('soundSelections');
+            if (saved) {
+                const savedSelections = JSON.parse(saved);
+                Object.assign(selections, savedSelections);
+                
+                // 恢复UI状态
+                for (const [category, data] of Object.entries(selections)) {
+                    if (data) {
+                        const item = document.querySelector(`.sound-item[data-category="${category}"][data-name="${data.name}"]`);
+                        if (item) {
+                            item.classList.add('selected');
+                        }
+                    }
+                }
+            }
+        });
+        
+        // 页面卸载时保存选择
+        window.addEventListener('beforeunload', () => {
+            localStorage.setItem('soundSelections', JSON.stringify(selections));
+        });
+    </script>
+</body>
+</html>

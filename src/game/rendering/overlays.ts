@@ -2,6 +2,7 @@
 import {
   GAME_HEIGHT,
   GAME_WIDTH,
+  BACK_TO_MENU_BUTTON,
   NEXT_STAGE_BUTTON,
   RESTART_BUTTON,
   STAGE_INTRO_MS,
@@ -365,6 +366,16 @@ export function drawGameOver(ctx: CanvasRenderingContext2D, state: GameRuntime) 
 
   ctx.textAlign = 'left'
   drawActionButton(ctx, {
+    ...BACK_TO_MENU_BUTTON,
+    fill: 'rgba(255,193,107,0.16)',
+    stroke: '#ffc16b',
+    glow: 'rgba(255,193,107,0.28)',
+    title: '返回主菜单',
+    subtitle: '退出本局游戏',
+    titleColor: '#fff5df',
+    subtitleColor: '#61f3ff',
+  })
+  drawActionButton(ctx, {
     ...RESTART_BUTTON,
     fill: 'rgba(97,243,255,0.14)',
     stroke: '#61f3ff',
@@ -426,6 +437,16 @@ export function drawFinale(ctx: CanvasRenderingContext2D, state: GameRuntime) {
   ctx.fillText(`最高连击 ${state.session.maxCombo} · 失误 ${state.session.mistakes}`, GAME_WIDTH / 2, 638)
 
   ctx.textAlign = 'left'
+  drawActionButton(ctx, {
+    ...BACK_TO_MENU_BUTTON,
+    fill: 'rgba(255,193,107,0.16)',
+    stroke: '#ffc16b',
+    glow: 'rgba(255,193,107,0.28)',
+    title: '返回主菜单',
+    subtitle: '退出本局游戏',
+    titleColor: '#fff5df',
+    subtitleColor: '#61f3ff',
+  })
   drawActionButton(ctx, {
     ...RESTART_BUTTON,
     fill: 'rgba(97,243,255,0.14)',

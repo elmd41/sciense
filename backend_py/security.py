@@ -35,15 +35,18 @@ def has_admin_key() -> bool:
 
 def seed_admin_key_if_missing() -> None:
     bootstrap_key = get_bootstrap_admin_api_key()
-    if not bootstrap_key or _read_admin_key_from_db():
+    if not bootstrap_key:
         return
 
+    # 如果环境变量中有密钥，总是更新数据库中的密钥
     with get_connection() as connection:
         connection.execute(
             '''
             INSERT INTO app_settings(key, value, updated_at)
             VALUES(?, ?, ?)
-            ON CONFLICT(key) DO NOTHING
+            ON CONFLICT(key) DO UPDATE SET
+              value = excluded.value,
+              updated_at = excluded.updated_at
             ''',
             (ADMIN_KEY_SETTING, bootstrap_key, utc_now_iso()),
         )

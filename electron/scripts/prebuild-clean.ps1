@@ -4,16 +4,27 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $projectRoot = Split-Path -Parent (Split-Path -Parent $scriptDir)
 
 Write-Host "[prebuild] project root: $projectRoot"
+Write-Host "[prebuild] stopping stale processes..."
 
-$packagingWorkers = Get-CimInstance Win32_Process | Where-Object {
-  $_.Name -eq "node.exe" -and
-  $_.CommandLine -match "electron-(packager|builder)" -and
-  $_.CommandLine -match [regex]::Escape($projectRoot)
-}
+Get-Process -Name "Sciense", "electron", "sciense-server" -ErrorAction SilentlyContinue |
+  Stop-Process -Force -ErrorAction SilentlyContinue
 
-foreach ($process in $packagingWorkers) {
-  Write-Host "[prebuild] stopping stale process $($process.ProcessId)"
-  Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 2
+
+function Remove-PathSafely {
+  param([string]$TargetPath)
+
+  if (-not (Test-Path -LiteralPath $TargetPath)) {
+    return
+  }
+
+  Write-Host "[prebuild] removing $TargetPath"
+  try {
+    Remove-Item -LiteralPath $TargetPath -Recurse -Force -ErrorAction Stop
+  }
+  catch {
+    Write-Host "[prebuild] warning: cannot remove $TargetPath, continue build" -ForegroundColor Yellow
+  }
 }
 
 $staleOutputs = @(
@@ -28,18 +39,61 @@ $staleOutputs = @(
 )
 
 foreach ($target in $staleOutputs) {
-  if (Test-Path -LiteralPath $target) {
-    Write-Host "[prebuild] removing $target"
-    Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-PathSafely -TargetPath $target
+}
+
+function Sync-BundledEnv {
+  $sourceEnvPath = Join-Path $projectRoot ".env"
+  $targetEnvPath = Join-Path $projectRoot "electron\assets\bundled.env"
+
+  if (Test-Path -LiteralPath $sourceEnvPath) {
+    Copy-Item -LiteralPath $sourceEnvPath -Destination $targetEnvPath -Force
+    Write-Host "[prebuild] embedded env copied to $targetEnvPath"
+    return
+  }
+
+  if (Test-Path -LiteralPath $targetEnvPath) {
+    Remove-Item -LiteralPath $targetEnvPath -Force -ErrorAction SilentlyContinue
+  }
+  Write-Host "[prebuild] project .env not found, skip embedded env"
+}
+
+function Sync-SeedData {
+  $seedRoot = Join-Path $projectRoot "electron\seed-data"
+  $sourceDbPath = Join-Path $projectRoot "backend_py\data\science_museum.sqlite3"
+  $targetDbPath = Join-Path $seedRoot "science_museum.sqlite3"
+  $sourceTtsDir = Join-Path $projectRoot "output\tts-cache"
+  $targetTtsDir = Join-Path $seedRoot "tts-cache"
+
+  New-Item -ItemType Directory -Path $seedRoot -Force | Out-Null
+
+  if (Test-Path -LiteralPath $sourceDbPath) {
+    Copy-Item -LiteralPath $sourceDbPath -Destination $targetDbPath -Force
+    Write-Host "[prebuild] seed DB copied to $targetDbPath"
+  }
+  else {
+    if (Test-Path -LiteralPath $targetDbPath) {
+      Remove-Item -LiteralPath $targetDbPath -Force -ErrorAction SilentlyContinue
+    }
+    Write-Host "[prebuild] warning: source DB not found, skip seed DB copy" -ForegroundColor Yellow
+  }
+
+  if (Test-Path -LiteralPath $targetTtsDir) {
+    Remove-Item -LiteralPath $targetTtsDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  New-Item -ItemType Directory -Path $targetTtsDir -Force | Out-Null
+
+  if (Test-Path -LiteralPath $sourceTtsDir) {
+    Copy-Item -Path (Join-Path $sourceTtsDir "*") -Destination $targetTtsDir -Recurse -Force -ErrorAction SilentlyContinue
+    $ttsCount = (Get-ChildItem -LiteralPath $targetTtsDir -File -ErrorAction SilentlyContinue | Measure-Object).Count
+    Write-Host "[prebuild] seed TTS cache copied: $ttsCount files"
+  }
+  else {
+    Write-Host "[prebuild] source TTS cache not found, seed cache remains empty"
   }
 }
 
-$releaseElectronDir = Join-Path $projectRoot "release-electron"
-if (Test-Path -LiteralPath $releaseElectronDir) {
-  Get-ChildItem -LiteralPath $releaseElectronDir -File -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -like "Sciense*.exe" -or $_.Name -like "Sciense*.exe.blockmap" } |
-    ForEach-Object {
-      Write-Host "[prebuild] removing $($_.FullName)"
-      Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
-    }
-}
+Sync-BundledEnv
+Sync-SeedData
+
+Write-Host "[prebuild] cleanup complete"

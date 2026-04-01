@@ -6,17 +6,17 @@ from typing import Any, Dict, Optional
 
 import httpx
 
-from ..config import HAS_TTS_KEY, TTS_API_KEY, TTS_BASE_URL, TTS_MODEL
 from ..db import file_from_cache, utc_now_iso
 from .admin_service import get_active_tts_profile, get_cached_tts_generation, get_tts_profile, upsert_tts_generation
+from .runtime_config_service import get_tts_runtime_config
 
 
-def _build_cache_key(profile: Dict[str, Any], text: str) -> str:
+def _build_cache_key(profile: Dict[str, Any], text: str, default_model: str) -> str:
     digest = hashlib.sha256(
         '|'.join(
             [
                 profile.get('provider', 'dashscope'),
-                profile.get('model', TTS_MODEL),
+                profile.get('model', default_model),
                 profile.get('voice', 'Cherry'),
                 profile.get('languageType', 'Chinese'),
                 profile.get('instructions', ''),
@@ -64,7 +64,8 @@ async def synthesize_text(
     if not profile:
         raise RuntimeError('No active TTS profile configured.')
 
-    cache_key = _build_cache_key(profile, cleaned_text)
+    runtime = get_tts_runtime_config()
+    cache_key = _build_cache_key(profile, cleaned_text, str(runtime.get('model') or 'qwen3-tts-flash'))
     cached = get_cached_tts_generation(cache_key)
     if cached and Path(cached['assetPath']).exists():
         print(
@@ -79,11 +80,11 @@ async def synthesize_text(
             'profile': profile,
         }
 
-    if not HAS_TTS_KEY:
+    if not runtime.get('configured'):
         raise RuntimeError('Alibaba TTS key is not configured.')
 
     payload: Dict[str, Any] = {
-        'model': profile.get('model') or TTS_MODEL,
+        'model': profile.get('model') or runtime.get('model'),
         'input': {
             'text': cleaned_text,
         },
@@ -100,10 +101,10 @@ async def synthesize_text(
             payload['parameters']['prompt_optimize'] = True
 
     headers = {
-        'Authorization': f'Bearer {TTS_API_KEY}',
+        'Authorization': f"Bearer {runtime.get('apiKey')}",
         'Content-Type': 'application/json',
     }
-    endpoint = f'{TTS_BASE_URL}/services/aigc/multimodal-generation/generation'
+    endpoint = f"{runtime.get('baseUrl')}/services/aigc/multimodal-generation/generation"
 
     async with httpx.AsyncClient(timeout=60.0) as client:
         response = await client.post(endpoint, headers=headers, json=payload)

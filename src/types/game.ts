@@ -193,6 +193,17 @@ export interface AdminBootstrap {
   voicePresets: VoicePreset[]
   lastAdminWriteAt: string | null
   recentAdminWrites: AdminWriteLog[]
+  aiSettings: AdminAiSettings
+}
+
+export interface AdminAiSettings {
+  provider: string
+  model: string
+  configured: boolean
+  ttsConfigured: boolean
+  aiApiKeyMasked: string | null
+  ttsApiKeyMasked: string | null
+  useAiForTts: boolean
 }
 
 export interface AiQuestionGenerationRequest {

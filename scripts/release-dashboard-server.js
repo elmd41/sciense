@@ -263,14 +263,14 @@ function startAction(action) {
     return startCommandJob(
       'buildExe',
       '打包 EXE',
-      'npm run py38:setup && npm run build:client && npm run build:backend && npm run electron:build',
+      'build-electron.bat --skip-install --no-pause',
     );
   }
   if (action === 'updateAndBuild') {
     return startCommandJob(
       'updateAndBuild',
       '安全更新并打包',
-      'scripts\\update-code-safe.bat && npm install && npm run py38:setup && npm run build:client && npm run build:backend && npm run electron:build',
+      'scripts\\update-code-safe.bat && build-electron.bat --no-pause',
     );
   }
   if (action === 'installLatest') {

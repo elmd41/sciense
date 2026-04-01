@@ -20,6 +20,8 @@ a = Analysis(
         ('../dist/index.html', 'dist'),
         ('../dist/vite.svg', 'dist'),
         ('../dist/assets', 'dist/assets'),
+        # 包含 TTS 音频文件
+        ('../output/tts-cache', 'output/tts-cache'),
     ],
     hiddenimports=[
         # FastAPI 核心模块

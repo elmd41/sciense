@@ -4,10 +4,12 @@ from typing import Any, Dict, List
 
 from openai import AsyncOpenAI
 
-from ..config import API_KEY, BASE_URL, HAS_API_KEY, MODEL, PROVIDER
 from ..utils.string_utils import parse_json_object
+from .runtime_config_service import get_ai_runtime_config
 
-client = AsyncOpenAI(api_key=API_KEY, base_url=BASE_URL) if HAS_API_KEY else None
+
+def has_ai_client() -> bool:
+    return bool(get_ai_runtime_config().get('configured'))
 
 
 def _flatten_content(content: Any) -> str:
@@ -32,18 +34,26 @@ async def create_json_completion(
     temperature: float,
     max_tokens: int,
 ) -> Dict[str, Any]:
-    if client is None:
+    runtime = get_ai_runtime_config()
+    if not runtime.get('configured'):
         raise RuntimeError('AI client unavailable.')
 
+    client = AsyncOpenAI(
+        api_key=str(runtime.get('apiKey') or ''),
+        base_url=runtime.get('baseUrl') or None,
+    )
+
     request: Dict[str, Any] = {
-        'model': MODEL,
+        'model': runtime.get('model'),
         'temperature': temperature,
         'max_tokens': max_tokens,
         'response_format': {'type': 'json_object'},
         'messages': messages,
     }
 
-    if PROVIDER == 'qwen' and MODEL.lower().startswith('qwen3'):
+    provider = str(runtime.get('provider') or '')
+    model = str(runtime.get('model') or '')
+    if provider == 'qwen' and model.lower().startswith('qwen3'):
         request['extra_body'] = {'enable_thinking': False}
 
     result = await client.chat.completions.create(**request)

@@ -4,6 +4,7 @@ import hashlib
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from ..config import TTS_CACHE_DIR
 from ..db import get_connection, utc_now_iso
 
 QUESTION_AUDIO_TEXT_ROLES = ('correct_insight', 'wrong_explanation')
@@ -21,10 +22,24 @@ def _hash_text(text: str) -> str:
     return hashlib.sha256(text.strip().encode('utf-8')).hexdigest()[:24]
 
 
-def _asset_path_exists(asset_path: Optional[str ]) -> bool:
+def _resolve_asset_path(asset_path: Optional[str]) -> Optional[Path]:
     if not asset_path:
-        return False
-    return Path(asset_path).exists()
+        return None
+
+    raw_path = Path(asset_path)
+    if raw_path.exists():
+        return raw_path
+
+    # 兼容跨机器迁移: 旧库里可能是开发机绝对路径，按文件名映射到当前缓存目录。
+    fallback_path = TTS_CACHE_DIR / raw_path.name
+    if fallback_path.exists():
+        return fallback_path
+
+    return None
+
+
+def _asset_path_exists(asset_path: Optional[str ]) -> bool:
+    return _resolve_asset_path(asset_path) is not None
 
 
 def _question_text_for_role(question_row: Any, text_role: str) -> str:
@@ -68,7 +83,8 @@ def _row_to_dict(row: Any) -> Dict[str, Any]:
     role = _normalize_text_role(row['text_role'])
     preview_text = _question_text_for_role(row, role)
     current_hash = _hash_text(preview_text) if preview_text else ''
-    file_exists = _asset_path_exists(row['asset_path'])
+    resolved_asset_path = _resolve_asset_path(row['asset_path'])
+    file_exists = resolved_asset_path is not None
     effective_status = row['status']
     if effective_status == 'ready' and (not file_exists or current_hash != row['text_hash']):
         effective_status = 'stale'
@@ -81,7 +97,7 @@ def _row_to_dict(row: Any) -> Dict[str, Any]:
         'textHash': row['text_hash'],
         'cacheKey': row['cache_key'],
         'status': effective_status,
-        'assetPath': row['asset_path'],
+        'assetPath': str(resolved_asset_path) if resolved_asset_path else row['asset_path'],
         'assetUrl': row['asset_url'],
         'errorMessage': row['error_message'],
         'createdAt': row['created_at'],

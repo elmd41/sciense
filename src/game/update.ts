@@ -1,3 +1,4 @@
+import { playSound } from '../lib/audio'
 import type { QuestionResolution } from '../types/game'
 import {
   clearCombatFeedback,
@@ -147,6 +148,7 @@ function clearStage(state: GameRuntime, commands: EngineCommand[]) {
   state.stageBanner = `${getActiveStage(state).bossName} 已瓦解`
   state.bannerTimerMs = 2400
   pushHudMessage(state, '战区清空，进入下一阶段。', 'delighted', 4200)
+  playSound('boss-defeat')
   addPulse(state, state.boss.x, state.boss.y, '#ffc16b', 96)
   triggerImpactEffect(state, '#ffc16b', 260, 260, 14)
   commands.push({ type: 'stage-cleared' })

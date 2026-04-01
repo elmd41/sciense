@@ -321,7 +321,7 @@ function addWingmanBeamSequence(
     }
 
     const startIndex = runtime.wingmanBeams.length
-    fireWingmanBurst(runtime)
+    fireWingmanBurst(runtime, true) // silent mode for preview
     runtime.wingmanBeams.slice(startIndex).forEach((beam) => {
       beam.ttlMs = Math.max(1, beam.maxTtlMs - ageMs)
     })
@@ -345,7 +345,7 @@ function addHunterMissileSequence(
     fireHunterMissiles(runtime, {
       x: runtime.boss.x,
       y: runtime.boss.y + 18,
-    })
+    }, true) // silent mode for preview
     advancePlayerProjectiles(runtime.bullets.slice(startIndex), ageMs)
   })
 

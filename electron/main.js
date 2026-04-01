@@ -3,7 +3,7 @@
  * 负责启动 Python 后端、创建 Kiosk 窗口、管理进程生命周期
  */
 
-const { app, BrowserWindow, Tray, Menu } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -15,6 +15,7 @@ const CONFIG = {
   backendHost: '127.0.0.1',
   startupTimeout: 30000,
   retryInterval: 1000,
+  autoStart: true, // 默认开启自启动
 };
 
 // 全局变量
@@ -34,6 +35,56 @@ function getResourcePath(...args) {
   }
 }
 
+function parseDotEnvFile(filePath) {
+  if (!fs.existsSync(filePath)) {
+    return {};
+  }
+
+  const result = {};
+  const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const text = line.trim();
+    if (!text || text.startsWith('#')) {
+      continue;
+    }
+
+    const splitIndex = text.indexOf('=');
+    if (splitIndex <= 0) {
+      continue;
+    }
+
+    const key = text.slice(0, splitIndex).trim();
+    let value = text.slice(splitIndex + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    result[key] = value;
+  }
+
+  return result;
+}
+
+function loadBundledEnv() {
+  const candidates = [];
+  if (app.isPackaged) {
+    candidates.push(getResourcePath('assets', 'bundled.env'));
+  } else {
+    candidates.push(path.join(__dirname, '..', '.env'));
+    candidates.push(getResourcePath('assets', 'bundled.env'));
+  }
+
+  for (const envPath of candidates) {
+    const parsed = parseDotEnvFile(envPath);
+    if (Object.keys(parsed).length > 0) {
+      console.log(`[Env] Loaded from ${envPath}`);
+      return parsed;
+    }
+  }
+
+  console.log('[Env] No bundled env file found, using process environment.');
+  return {};
+}
+
 /**
  * 启动 Python 后端进程
  */
@@ -43,9 +94,11 @@ function startBackend() {
     
     const backendExe = getResourcePath('backend', 'sciense-server.exe');
     const backendDir = path.dirname(backendExe);
+    const bundledEnv = loadBundledEnv();
     const appDataDir = app.getPath('userData');
     const appOutputDir = path.join(appDataDir, 'output');
     const appDataSubDir = path.join(appDataDir, 'data');
+    const adminApiKey = bundledEnv.ADMIN_API_KEY || process.env.ADMIN_API_KEY || 'njkjgdls';
     fs.mkdirSync(appOutputDir, { recursive: true });
     fs.mkdirSync(appDataSubDir, { recursive: true });
     
@@ -53,9 +106,11 @@ function startBackend() {
       cwd: backendDir,
       env: {
         ...process.env,
+        ...bundledEnv,
         PORT: CONFIG.backendPort.toString(),
         OUTPUT_DIR: appOutputDir,
         DATA_DIR: appDataSubDir,
+        ADMIN_API_KEY: adminApiKey,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -132,6 +187,72 @@ function waitForBackend() {
   });
 }
 
+function copyDirectoryContents(sourceDir, destinationDir) {
+  if (!fs.existsSync(sourceDir)) {
+    return 0;
+  }
+
+  fs.mkdirSync(destinationDir, { recursive: true });
+  let copied = 0;
+  const entries = fs.readdirSync(sourceDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const sourcePath = path.join(sourceDir, entry.name);
+    const destinationPath = path.join(destinationDir, entry.name);
+    if (entry.isDirectory()) {
+      copied += copyDirectoryContents(sourcePath, destinationPath);
+      continue;
+    }
+
+    fs.copyFileSync(sourcePath, destinationPath);
+    copied += 1;
+  }
+
+  return copied;
+}
+
+/**
+ * 初始化数据库和音频文件
+ */
+function initializeDataFiles() {
+  if (!app.isPackaged) {
+    return; // 开发环境不需要复制
+  }
+
+  const appDataDir = app.getPath('userData');
+  const appDataSubDir = path.join(appDataDir, 'data');
+  const appOutputDir = path.join(appDataDir, 'output');
+  const ttsCacheDir = path.join(appOutputDir, 'tts-cache');
+  
+  // 创建目录
+  fs.mkdirSync(appDataSubDir, { recursive: true });
+  fs.mkdirSync(ttsCacheDir, { recursive: true });
+  
+  // 1. 复制数据库（首次运行时）
+  const dbFile = path.join(appDataSubDir, 'science_museum.sqlite3');
+  if (!fs.existsSync(dbFile)) {
+    const sourceDb = getResourcePath('seed-data', 'science_museum.sqlite3');
+    if (fs.existsSync(sourceDb)) {
+      console.log('[Data] Copying database from package...');
+      fs.copyFileSync(sourceDb, dbFile);
+      console.log('[Data] Database copied successfully');
+    } else {
+      console.log('[Data] Seed database not found in package');
+    }
+  }
+  
+  // 2. 复制 TTS 音频（首次运行时）
+  if (fs.readdirSync(ttsCacheDir).length === 0) {
+    const sourceTtsDir = getResourcePath('seed-data', 'tts-cache');
+    if (fs.existsSync(sourceTtsDir)) {
+      console.log('[TTS] Copying cached audio from package...');
+      const copiedCount = copyDirectoryContents(sourceTtsDir, ttsCacheDir);
+      console.log(`[TTS] Copied ${copiedCount} audio files`);
+    } else {
+      console.log('[TTS] Seed cache not found in package');
+    }
+  }
+}
+
 /**
  * 创建 Kiosk 窗口
  */
@@ -187,25 +308,86 @@ function createTray() {
 }
 
 /**
+ * 设置开机自启动
+ */
+function setAutoStart(enabled) {
+  const appPath = app.getPath('exe');
+
+  // Windows 平台使用注册表
+  if (process.platform === 'win32') {
+    if (enabled) {
+      // 添加到启动项
+      app.setLoginItemSettings({
+        openAtLogin: true,
+        path: appPath,
+        args: []
+      });
+      console.log('[AutoStart] Enabled:', appPath);
+    } else {
+      // 移除启动项
+      app.setLoginItemSettings({
+        openAtLogin: false
+      });
+      console.log('[AutoStart] Disabled');
+    }
+  }
+}
+
+/**
+ * 检查是否已设置开机自启动
+ */
+function isAutoStartEnabled() {
+  const settings = app.getLoginItemSettings();
+  return settings.openAtLogin;
+}
+
+/**
+ * 注册 IPC 处理器
+ */
+function registerIpcHandlers() {
+  // 获取自启动状态
+  ipcMain.handle('get-auto-start', () => {
+    return isAutoStartEnabled();
+  });
+
+  // 设置自启动
+  ipcMain.handle('set-auto-start', (_event, enabled) => {
+    setAutoStart(enabled);
+    return true;
+  });
+}
+
+/**
  * 应用入口
  */
 app.whenReady().then(async () => {
   try {
+    // 设置开机自启动（默认开启）
+    if (CONFIG.autoStart) {
+      setAutoStart(true);
+    }
+
+    // 注册 IPC 处理器
+    registerIpcHandlers();
+
+    // 初始化数据库和音频文件（首次运行时）
+    initializeDataFiles();
+
     // 启动后端
     await startBackend();
-    
+
     // 创建窗口
     createWindow();
-    
+
     // 创建托盘
     createTray();
-    
+
     console.log('[App] Started successfully');
   } catch (error) {
     console.error('[App] Startup failed:', error);
     app.quit();
   }
-  
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();

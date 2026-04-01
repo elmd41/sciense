@@ -13,6 +13,8 @@ dist-ssr
 *.local
 output
 .env
+electron/assets/bundled.env
+electron/seed-data/
 __pycache__/
 *.pyc
 *.sqlite3

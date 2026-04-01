@@ -7,8 +7,17 @@
 
 import { QuestionModal } from '../components/QuestionModal'
 import { getAiHealth, getGameBootstrap } from '../lib/ai'
+import {
+  initAudio,
+  playSound,
+  preloadSounds,
+  resumeAudioContext,
+  stopBgm,
+  suspendAudio,
+} from '../lib/audio'
 import { configureManagedTts, stopManagedSpeech } from '../lib/tts'
 import {
+  BACK_TO_MENU_BUTTON,
   NEXT_STAGE_BUTTON,
   PLAYER_MAX_X,
   PLAYER_MAX_Y,
@@ -52,6 +61,8 @@ import {
 } from './runtime'
 
 const BATTLE_DRAG_THRESHOLD = 12
+const ADMIN_TITLE_CLICK_REGION = { x: 400, y: 60, w: 800, h: 120 }
+const ADMIN_TITLE_CLICK_THRESHOLD = 5
 
 function getExplanationHoldMs(isCorrect: boolean) {
   return isCorrect ? 0 : 5000
@@ -72,10 +83,12 @@ export function CanvasGame() {
   const questionRequestRef = useRef(0)
   const questionBatchRequestRef = useRef(0)
   const pointerSessionRef = useRef<PointerSession | null>(null)
+  const titleClickCountRef = useRef(0)
+  const lastTitleClickTimeRef = useRef(0)
 
   const [modal, setModal] = useState<ModalState | null>(null)
   const modalRef = useRef<ModalState | null>(null)
-
+  
   const invalidateQuestionFlows = useCallback(() => {
     questionRequestRef.current += 1
     questionBatchRequestRef.current += 1
@@ -183,6 +196,11 @@ export function CanvasGame() {
       return
     }
 
+    // 首次点击激活音频上下文
+    await resumeAudioContext()
+    // 播放背景音乐（如果文件存在）
+    // playBgm() // 暂时禁用，等待BGM文件
+
     invalidateQuestionFlows()
     setModal(null)
     startMission(runtime)
@@ -223,6 +241,11 @@ export function CanvasGame() {
 
     const runtime = createRuntime()
     runtimeRef.current = runtime
+    
+    // 初始化音频系统
+    initAudio()
+    void preloadSounds()
+    
     if (import.meta.env.DEV) {
       window.__game_test_api = {
         runtime,
@@ -359,6 +382,8 @@ export function CanvasGame() {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('resize', resizeCanvas)
       stopManagedSpeech()
+      stopBgm()
+      suspendAudio()
       delete window.render_game_to_text
       delete window.advanceTime
       delete window.__game_test_api
@@ -391,11 +416,16 @@ export function CanvasGame() {
       resolution.isCorrect ? 90 : 160,
       resolution.isCorrect ? 4 : 8,
     )
-    speakQuestionExplanation(
-      resolution.explanation,
-      resolution.questionBankId ?? null,
-      resolution.explanationTextRole,
-    )
+    // 播放答题结果音效
+    playSound(resolution.isCorrect ? 'correct' : 'wrong')
+    // 只有答错时才播放语音讲解
+    if (!resolution.isCorrect) {
+      speakQuestionExplanation(
+        resolution.explanation,
+        resolution.questionBankId ?? null,
+        resolution.explanationTextRole,
+      )
+    }
     const holdMs = getExplanationHoldMs(resolution.isCorrect)
     const rewardOffer =
       resolution.isCorrect && !currentModal.rewardOfferGenerated
@@ -495,6 +525,25 @@ export function CanvasGame() {
       return
     }
 
+    if (runtime.scene === 'menu' && inRect(point.x, point.y, ADMIN_TITLE_CLICK_REGION)) {
+      const now = Date.now()
+      const timeSinceLastClick = now - lastTitleClickTimeRef.current
+      
+      if (timeSinceLastClick > 3000) {
+        titleClickCountRef.current = 1
+      } else {
+        titleClickCountRef.current += 1
+      }
+      
+      lastTitleClickTimeRef.current = now
+      
+      if (titleClickCountRef.current >= ADMIN_TITLE_CLICK_THRESHOLD) {
+        titleClickCountRef.current = 0
+        window.location.href = '/admin'
+        return
+      }
+    }
+
     if (runtime.scene === 'stage-clear' && inRect(point.x, point.y, NEXT_STAGE_BUTTON)) {
       invalidateQuestionFlows()
       continueAfterStageClear(runtime)
@@ -504,6 +553,13 @@ export function CanvasGame() {
       } else {
         void syncMissionQuestionQueue('馆长正在续接本局知识牌池。')
       }
+      return
+    }
+
+    if ((runtime.scene === 'game-over' || runtime.scene === 'finale') && inRect(point.x, point.y, BACK_TO_MENU_BUTTON)) {
+      setModal(null)
+      runtime.scene = 'menu'
+      renderCurrentFrame(canvasRef.current, runtime)
       return
     }
 
@@ -571,6 +627,8 @@ export function CanvasGame() {
           onPointerLeave={clearBattlePointer}
           onPointerCancel={clearBattlePointer}
         />
+
+
 
         {modal ? (
           <QuestionModal

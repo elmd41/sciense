@@ -6,12 +6,12 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter
 
-from ..config import HAS_API_KEY, MODEL, PROVIDER
 from ..data.fallbacks import build_fallback_finale, build_fallback_question, build_fallback_reaction
 from ..schemas import AiHealthStatus, AiReaction, FinaleProfile, MissionQuestion
-from ..services.ai_client import client, create_json_completion
+from ..services.ai_client import create_json_completion, has_ai_client
 from ..services.question_batch_service import build_fallback_question_batch, create_live_question_batch
 from ..services.response_shapes import normalize_finale, normalize_question, normalize_reaction
+from ..services.runtime_config_service import get_ai_runtime_config
 from ..services.telemetry import (
     get_ai_telemetry,
     record_question_batch_telemetry,
@@ -24,11 +24,12 @@ router = APIRouter()
 
 @router.get('/health', response_model=AiHealthStatus)
 async def get_health() -> Dict[str, Any]:
+    runtime = get_ai_runtime_config()
     return {
-        'mode': 'live' if client else 'fallback',
-        'configured': HAS_API_KEY,
-        'model': MODEL,
-        'provider': PROVIDER,
+        'mode': 'live' if runtime.get('configured') else 'fallback',
+        'configured': bool(runtime.get('configured')),
+        'model': str(runtime.get('model') or 'unknown'),
+        'provider': str(runtime.get('provider') or 'unknown'),
         **get_ai_telemetry(),
     }
 
@@ -37,7 +38,7 @@ async def get_health() -> Dict[str, Any]:
 async def create_reaction(payload: Dict[str, Any]) -> Dict[str, Any]:
     fallback = build_fallback_reaction(payload.get('event'), payload.get('session'))
 
-    if not client:
+    if not has_ai_client():
         return fallback
 
     try:
@@ -71,7 +72,7 @@ async def create_reaction(payload: Dict[str, Any]) -> Dict[str, Any]:
 async def create_finale(payload: Dict[str, Any]) -> Dict[str, Any]:
     fallback = build_fallback_finale(payload.get('session'))
 
-    if not client:
+    if not has_ai_client():
         return fallback
 
     try:
@@ -103,7 +104,7 @@ async def create_question(payload: Dict[str, Any]) -> Dict[str, Any]:
     started_at = time.perf_counter()
     fallback = build_fallback_question(payload)
 
-    if not client:
+    if not has_ai_client():
         record_question_telemetry(
             mode='single',
             source='fallback',
@@ -171,7 +172,7 @@ async def create_question_batch(payload: Dict[str, Any]) -> List[Dict[str, Any]]
     mode = 'background' if payload.get('mode') == 'background' else 'boot'
     fallback = build_fallback_question_batch(payload.get('seeds'))
 
-    if not client:
+    if not has_ai_client():
         record_question_batch_telemetry(
             mode=mode,
             source='fallback',

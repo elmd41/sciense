@@ -27,6 +27,7 @@ from ..services.question_audio_service import (
     generate_question_audio_assets_for_question,
     prepare_question_audio_assets_for_profile,
 )
+from ..services.runtime_config_service import build_admin_ai_settings, save_admin_ai_settings
 from ..services.tts_service import synthesize_text
 
 router = APIRouter(prefix='/admin', dependencies=[Depends(require_admin_key)])
@@ -68,6 +69,44 @@ async def get_usage_stats() -> Dict[str, Any]:
     return {
         'totalQuestionsServed': get_total_questions_served(),
     }
+
+
+@router.get('/ai/settings')
+async def get_ai_settings() -> Dict[str, Any]:
+    return build_admin_ai_settings()
+
+
+@router.post('/ai/settings')
+async def update_ai_settings(payload: Dict[str, Any]) -> Dict[str, Any]:
+    ai_api_key = str(payload.get('aiApiKey') or '')
+    tts_api_key = str(payload.get('ttsApiKey') or '')
+    use_ai_for_tts = payload.get('useAiForTts') is not False
+
+    try:
+        result = save_admin_ai_settings(
+            ai_api_key=ai_api_key,
+            tts_api_key=tts_api_key,
+            use_ai_for_tts=use_ai_for_tts,
+        )
+        record_admin_write(
+            'update_ai_settings',
+            'system_config',
+            status='success',
+            detail={
+                'configured': result.get('configured'),
+                'ttsConfigured': result.get('ttsConfigured'),
+                'useAiForTts': result.get('useAiForTts'),
+            },
+        )
+        return result
+    except ValueError as error:
+        record_admin_write(
+            'update_ai_settings',
+            'system_config',
+            status='error',
+            detail={'message': str(error)},
+        )
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @router.post('/security/admin-key')

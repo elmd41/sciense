@@ -166,6 +166,10 @@ export async function getAdminBootstrap(): Promise<AdminBootstrap> {
   return getJson<AdminBootstrap>('/api/admin/bootstrap', AI_BATCH_TIMEOUT_MS, getAdminHeaders())
 }
 
+export async function getUsageStats(): Promise<{ totalQuestionsServed: number }> {
+  return getJson<{ totalQuestionsServed: number }>('/api/admin/stats', AI_TIMEOUT_MS, getAdminHeaders())
+}
+
 export async function rotateAdminKey(
   currentKey: string,
   newKey: string,
@@ -177,6 +181,22 @@ export async function rotateAdminKey(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ currentKey, newKey, confirmKey }),
+    },
+    AI_BATCH_TIMEOUT_MS,
+  )
+}
+
+export async function saveAiApiSettings(payload: {
+  aiApiKey: string
+  ttsApiKey?: string
+  useAiForTts: boolean
+}): Promise<AdminBootstrap['aiSettings']> {
+  return requestAdminJson<AdminBootstrap['aiSettings']>(
+    '/api/admin/ai/settings',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     },
     AI_BATCH_TIMEOUT_MS,
   )

@@ -1,3 +1,4 @@
+import { playSound } from '../lib/audio'
 import {
   getEffectiveProjectileCount,
   getMainFireDamage,
@@ -99,7 +100,7 @@ function pushHunterMissile(
   })
 }
 
-export function fireHunterMissiles(state: GameRuntime, target: { x: number; y: number }) {
+export function fireHunterMissiles(state: GameRuntime, target: { x: number; y: number }, silent?: boolean) {
   const missileLevel = state.player.build.missileLevel
   if (missileLevel <= 0) {
     return
@@ -117,6 +118,9 @@ export function fireHunterMissiles(state: GameRuntime, target: { x: number; y: n
     )
   })
 
+  if (!silent) {
+    playSound('missile-launch')
+  }
   state.player.missileCooldownMs = getHunterMissileCooldownMs(missileLevel)
 }
 
@@ -188,7 +192,7 @@ function createWingmanBeamFromCharge(charge: ResolvedWingmanCharge): WingmanBeam
   }
 }
 
-export function fireWingmanBurst(state: GameRuntime): WingmanBeam[] {
+export function fireWingmanBurst(state: GameRuntime, silent?: boolean): WingmanBeam[] {
   const wingmanSlots = getWingmanWorldSlots(state)
   if (wingmanSlots.length === 0) {
     state.player.wingmanFireCooldownMs = WINGMAN_FIRE_COOLDOWN_MS
@@ -198,6 +202,9 @@ export function fireWingmanBurst(state: GameRuntime): WingmanBeam[] {
   const beams = wingmanSlots.map((slot) => createWingmanBeam(state, slot.x, slot.y, slot.temporary))
   state.wingmanBeams.push(...beams)
 
+  if (!silent) {
+    playSound('wingman-beam')
+  }
   state.player.wingmanFireCooldownMs = WINGMAN_FIRE_COOLDOWN_MS
   return beams
 }
@@ -205,5 +212,6 @@ export function fireWingmanBurst(state: GameRuntime): WingmanBeam[] {
 export function releaseWingmanCharge(state: GameRuntime, charge: ResolvedWingmanCharge) {
   const beam = createWingmanBeamFromCharge(charge)
   state.wingmanBeams.push(beam)
+  playSound('wingman-beam')
   return beam
 }

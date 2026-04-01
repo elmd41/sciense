@@ -61,12 +61,20 @@
       "dist/**/*",
       "electron/**/*",
       "!electron/backend/**/*",
+      "!electron/seed-data/**/*",
       "!dist/backend/**/*"
     ],
     "extraResources": [
       {
         "from": "dist/backend",
         "to": "backend",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "electron/seed-data",
+        "to": "seed-data",
         "filter": [
           "**/*"
         ]
@@ -104,7 +112,8 @@
       "installerHeaderIcon": "electron/assets/icon.ico",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Sciense"
+      "shortcutName": "Sciense",
+      "include": "electron/scripts/installer.nsh"
     }
   }
 }
