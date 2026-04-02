@@ -164,10 +164,10 @@ def _upsert_asset_row(
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(question_id, profile_id, text_role) DO UPDATE SET
               text_hash = excluded.text_hash,
-              cache_key = excluded.cache_key,
+              cache_key = COALESCE(excluded.cache_key, question_tts_assets.cache_key),
               status = excluded.status,
-              asset_path = excluded.asset_path,
-              asset_url = excluded.asset_url,
+              asset_path = COALESCE(excluded.asset_path, question_tts_assets.asset_path),
+              asset_url = COALESCE(excluded.asset_url, question_tts_assets.asset_url),
               error_message = excluded.error_message,
               updated_at = excluded.updated_at
             ''',
@@ -367,6 +367,9 @@ def prepare_question_audio_assets_for_profile(
                     ON CONFLICT(question_id, profile_id, text_role) DO UPDATE SET
                       text_hash = excluded.text_hash,
                       status = excluded.status,
+                      asset_path = COALESCE(excluded.asset_path, question_tts_assets.asset_path),
+                      asset_url = COALESCE(excluded.asset_url, question_tts_assets.asset_url),
+                      cache_key = COALESCE(excluded.cache_key, question_tts_assets.cache_key),
                       error_message = NULL,
                       updated_at = excluded.updated_at
                     ''',

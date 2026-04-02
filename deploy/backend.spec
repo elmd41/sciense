@@ -5,6 +5,12 @@
 import sys
 from pathlib import Path
 
+import certifi
+from PyInstaller.utils.hooks import collect_data_files
+
+# 收集 certifi CA 证书包（httpx HTTPS 请求必需）
+certifi_datas = collect_data_files('certifi')
+
 # 项目根目录
 project_root = Path(SPECPATH).parent
 
@@ -20,9 +26,10 @@ a = Analysis(
         ('../dist/index.html', 'dist'),
         ('../dist/vite.svg', 'dist'),
         ('../dist/assets', 'dist/assets'),
+        ('../dist/sounds', 'dist/sounds'),
         # 包含 TTS 音频文件
         ('../output/tts-cache', 'output/tts-cache'),
-    ],
+    ] + certifi_datas,
     hiddenimports=[
         # FastAPI 核心模块
         'uvicorn.logging',
@@ -53,6 +60,11 @@ a = Analysis(
         'email_validator',
         'httpx',
         'httpcore',
+        'h11',
+        'anyio',
+        'sniffio',
+        'idna',
+        'certifi',
         
         # OpenAI (如果需要)
         'openai',

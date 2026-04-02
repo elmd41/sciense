@@ -19,6 +19,9 @@ import {
   STAGE_INTRO_MS,
   STAGE_QUESTION_COUNT,
   STAGE_XP_PER_QUESTION,
+  SPATIAL_HASH_CELL_SIZE,
+  GRADIENT_CACHE_MAX_SIZE,
+  PERFORMANCE_MONITOR_ENABLED,
 } from './config'
 import {
   createCombatFeedbackState,
@@ -31,6 +34,9 @@ import {
   type PlayerBuildState,
 } from './playerBuild'
 import { PLAYER_ACCENT } from './playerPalette'
+import { SpatialHashGrid } from './utils/spatialHash'
+import { GradientCache } from './utils/gradientCache'
+import { PerformanceMonitor } from './utils/performanceMonitor'
 
 export type Scene = 'menu' | 'battle' | 'question' | 'stage-clear' | 'game-over' | 'finale'
 export type SignalMode = 'live' | 'fallback'
@@ -303,6 +309,10 @@ export interface GameRuntime {
   feedback: CombatFeedbackState
   bossDialogue: BossDialogueState
   tts: GameTtsConfig
+  // 性能优化组件
+  spatialHash: SpatialHashGrid<StageEnemy>  // 空间哈希网格，用于碰撞检测优化
+  gradientCache: GradientCache  // 渐变缓存，避免每帧重复创建
+  performanceMonitor?: PerformanceMonitor  // 性能监控（可选）
 }
 
 export type EngineCommand =
@@ -465,6 +475,10 @@ export function createRuntime(): GameRuntime {
       enabled: false,
       profile: null,
     },
+    // 性能优化组件初始化
+    spatialHash: new SpatialHashGrid(SPATIAL_HASH_CELL_SIZE),
+    gradientCache: new GradientCache(GRADIENT_CACHE_MAX_SIZE),
+    performanceMonitor: PERFORMANCE_MONITOR_ENABLED ? new PerformanceMonitor() : undefined,
   }
 }
 

@@ -54,6 +54,11 @@ def create_app() -> FastAPI:
         if assets_dir.exists():
             app.mount('/assets', StaticFiles(directory=assets_dir), name='assets')
         
+        # 挂载 sounds 目录（游戏音效）
+        sounds_dir = static_dir / 'sounds'
+        if sounds_dir.exists():
+            app.mount('/sounds', StaticFiles(directory=sounds_dir), name='sounds')
+        
         # SPA 路由回退
         @app.get('/')
         @app.get('/{path:path}')

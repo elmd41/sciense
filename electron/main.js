@@ -6,7 +6,7 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process');
 const http = require('http');
 
 // 配置
@@ -15,8 +15,14 @@ const CONFIG = {
   backendHost: '127.0.0.1',
   startupTimeout: 30000,
   retryInterval: 1000,
-  autoStart: true, // 默认开启自启动
 };
+
+// 单实例锁
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+  process.exit(0);
+}
 
 // 全局变量
 let mainWindow = null;
@@ -227,29 +233,46 @@ function initializeDataFiles() {
   fs.mkdirSync(appDataSubDir, { recursive: true });
   fs.mkdirSync(ttsCacheDir, { recursive: true });
   
-  // 1. 复制数据库（首次运行时）
+  // 版本标记：检测是否为新版本安装（用于决定是否需要重新同步种子数据）
+  const versionFile = path.join(appDataSubDir, '.db-version');
+  const currentVersion = app.getVersion();
+  const existingVersion = fs.existsSync(versionFile) ? fs.readFileSync(versionFile, 'utf-8').trim() : '';
+  const isNewVersion = existingVersion !== currentVersion;
+
+  // 1. 复制数据库（首次运行或版本升级时重新同步种子数据库）
   const dbFile = path.join(appDataSubDir, 'science_museum.sqlite3');
-  if (!fs.existsSync(dbFile)) {
+  if (!fs.existsSync(dbFile) || isNewVersion) {
     const sourceDb = getResourcePath('seed-data', 'science_museum.sqlite3');
     if (fs.existsSync(sourceDb)) {
-      console.log('[Data] Copying database from package...');
+      console.log(`[Data] ${isNewVersion ? 'Upgrading' : 'Initializing'} database from package (v${currentVersion})...`);
       fs.copyFileSync(sourceDb, dbFile);
-      console.log('[Data] Database copied successfully');
+      console.log('[Data] Database synced successfully');
     } else {
       console.log('[Data] Seed database not found in package');
     }
   }
   
-  // 2. 复制 TTS 音频（首次运行时）
-  if (fs.readdirSync(ttsCacheDir).length === 0) {
-    const sourceTtsDir = getResourcePath('seed-data', 'tts-cache');
-    if (fs.existsSync(sourceTtsDir)) {
-      console.log('[TTS] Copying cached audio from package...');
-      const copiedCount = copyDirectoryContents(sourceTtsDir, ttsCacheDir);
-      console.log(`[TTS] Copied ${copiedCount} audio files`);
-    } else {
-      console.log('[TTS] Seed cache not found in package');
+  // 2. 同步 TTS 音频（增量复制，不覆盖已有文件）
+  const sourceTtsDir = getResourcePath('seed-data', 'tts-cache');
+  if (fs.existsSync(sourceTtsDir)) {
+    const sourceFiles = fs.readdirSync(sourceTtsDir);
+    const existingFiles = new Set(fs.readdirSync(ttsCacheDir));
+    let synced = 0;
+    for (const file of sourceFiles) {
+      if (!existingFiles.has(file)) {
+        fs.copyFileSync(path.join(sourceTtsDir, file), path.join(ttsCacheDir, file));
+        synced++;
+      }
     }
+    if (synced > 0) {
+      console.log(`[TTS] Synced ${synced} new audio files from package`);
+    }
+  }
+
+  // 写入版本标记
+  if (isNewVersion) {
+    fs.writeFileSync(versionFile, currentVersion, 'utf-8');
+    console.log(`[Data] Version marker updated to v${currentVersion}`);
   }
 }
 
@@ -259,6 +282,7 @@ function initializeDataFiles() {
 function createWindow() {
   mainWindow = new BrowserWindow({
     fullscreen: true,
+    frame: false,
     kiosk: true,
     webPreferences: {
       nodeIntegration: false,
@@ -274,8 +298,14 @@ function createWindow() {
   mainWindow.loadURL(url);
   
   mainWindow.once('ready-to-show', () => {
+    mainWindow.setFullScreen(true);
     mainWindow.show();
     console.log('[Window] Ready');
+  });
+
+  // 防止 ESC 退出全屏 → 自动恢复
+  mainWindow.on('leave-full-screen', () => {
+    mainWindow.setFullScreen(true);
   });
   
   mainWindow.on('closed', () => {
@@ -308,53 +338,9 @@ function createTray() {
 }
 
 /**
- * 设置开机自启动
- */
-function setAutoStart(enabled) {
-  const appPath = app.getPath('exe');
-
-  // Windows 平台使用注册表
-  if (process.platform === 'win32') {
-    if (enabled) {
-      // 添加到启动项
-      app.setLoginItemSettings({
-        openAtLogin: true,
-        path: appPath,
-        args: []
-      });
-      console.log('[AutoStart] Enabled:', appPath);
-    } else {
-      // 移除启动项
-      app.setLoginItemSettings({
-        openAtLogin: false
-      });
-      console.log('[AutoStart] Disabled');
-    }
-  }
-}
-
-/**
- * 检查是否已设置开机自启动
- */
-function isAutoStartEnabled() {
-  const settings = app.getLoginItemSettings();
-  return settings.openAtLogin;
-}
-
-/**
  * 注册 IPC 处理器
  */
 function registerIpcHandlers() {
-  // 获取自启动状态
-  ipcMain.handle('get-auto-start', () => {
-    return isAutoStartEnabled();
-  });
-
-  // 设置自启动
-  ipcMain.handle('set-auto-start', (_event, enabled) => {
-    setAutoStart(enabled);
-    return true;
-  });
 }
 
 /**
@@ -362,11 +348,6 @@ function registerIpcHandlers() {
  */
 app.whenReady().then(async () => {
   try {
-    // 设置开机自启动（默认开启）
-    if (CONFIG.autoStart) {
-      setAutoStart(true);
-    }
-
     // 注册 IPC 处理器
     registerIpcHandlers();
 
@@ -405,5 +386,13 @@ app.on('before-quit', () => {
   isQuitting = true;
   if (backendProcess) {
     backendProcess.kill();
+  }
+  // Windows 下 child.kill() 不一定可靠，用 taskkill 兜底确保后端进程终止
+  if (process.platform === 'win32') {
+    try {
+      execSync('taskkill /F /IM sciense-server.exe', { stdio: 'ignore' });
+    } catch {
+      // 进程已退出则忽略
+    }
   }
 });
